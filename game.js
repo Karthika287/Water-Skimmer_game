@@ -74,6 +74,20 @@ const wasteState = {
   initialCount: 15,
 };
 
+const OBSTACLE_CATALOG = {
+  log: { label: 'Floating Log', radius: 24, stationary: false },
+  rock: { label: 'River Rock', radius: 24, stationary: true },
+  buoy: { label: 'Hazard Buoy', radius: 19, stationary: false },
+  tire: { label: 'Heavy Tire', radius: 21, stationary: false },
+};
+
+const OBSTACLE_TYPES = Object.keys(OBSTACLE_CATALOG);
+
+const obstacleState = {
+  items: [],
+  initialCount: 8,
+};
+
 const environment = {
   time: 0,
   lastTimestamp: 0,
@@ -728,6 +742,103 @@ function createWasteItem(xPosition) {
 }
 
 /**
+ * Creates a non-collectible river obstacle positioned safely within the waterway.
+ */
+function createObstacle(forcedType) {
+  const type = forcedType || OBSTACLE_TYPES[Math.floor(Math.random() * OBSTACLE_TYPES.length)];
+  const spec = OBSTACLE_CATALOG[type];
+  const radius = spec.radius;
+  const edgeMargin = radius + 24;
+  const x = edgeMargin + Math.random() * (GAME_WIDTH - edgeMargin * 2);
+  const y = getRandomRiverY(x, radius + 24);
+
+  const speed = spec.stationary ? 0 : 7 + Math.random() * 8;
+  const driftAngle = Math.random() * Math.PI * 2;
+
+  return {
+    type,
+    x,
+    y,
+    radius,
+    stationary: spec.stationary,
+    variant: Math.floor(Math.random() * 3),
+    rotation: type === 'buoy' ? 0 : (Math.random() - 0.5) * Math.PI * 0.9,
+    spinSpeed: spec.stationary || type === 'buoy' ? 0 : (Math.random() - 0.5) * 0.14,
+    vx: Math.cos(driftAngle) * speed,
+    vy: Math.sin(driftAngle) * speed * 0.65,
+    bobPhase: Math.random() * Math.PI * 2,
+    bobAmp: spec.stationary ? 0 : 1.1 + Math.random() * 0.9,
+  };
+}
+
+/**
+ * Generates well-spaced floating logs, rocks, buoys, and tires across the river.
+ */
+function setupObstacles() {
+  obstacleState.items = [];
+  const minSpacing = 115;
+
+  // Ensure every obstacle category is represented at least once
+  const initialTypes = ['log', 'rock', 'buoy', 'tire'];
+
+  for (let i = 0; i < obstacleState.initialCount; i += 1) {
+    const forcedType = i < initialTypes.length ? initialTypes[i] : null;
+    let candidate = createObstacle(forcedType);
+
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const clearOfBoat = Math.hypot(candidate.x - skimmerBoat.x, candidate.y - skimmerBoat.y) >= 140;
+      const clearOfOthers = obstacleState.items.every(
+        (other) => Math.hypot(candidate.x - other.x, candidate.y - other.y) >= minSpacing
+      );
+
+      if (clearOfBoat && clearOfOthers) {
+        break;
+      }
+      candidate = createObstacle(forcedType);
+    }
+
+    obstacleState.items.push(candidate);
+  }
+}
+
+/**
+ * Updates slow drift and river channel containment for non-stationary obstacles.
+ */
+function updateObstacles(dt) {
+  for (let i = 0; i < obstacleState.items.length; i += 1) {
+    const obstacle = obstacleState.items[i];
+    if (obstacle.stationary) {
+      continue;
+    }
+
+    obstacle.x += obstacle.vx * dt;
+    obstacle.y += obstacle.vy * dt;
+    obstacle.rotation += obstacle.spinSpeed * dt;
+
+    const minX = obstacle.radius + 18;
+    const maxX = GAME_WIDTH - obstacle.radius - 18;
+    if (obstacle.x <= minX) {
+      obstacle.x = minX;
+      obstacle.vx = Math.abs(obstacle.vx);
+    } else if (obstacle.x >= maxX) {
+      obstacle.x = maxX;
+      obstacle.vx = -Math.abs(obstacle.vx);
+    }
+
+    const bankMargin = obstacle.radius + 20;
+    const minY = getBankY(obstacle.x, true) + bankMargin;
+    const maxY = getBankY(obstacle.x, false) - bankMargin;
+    if (obstacle.y <= minY) {
+      obstacle.y = minY;
+      obstacle.vy = Math.abs(obstacle.vy);
+    } else if (obstacle.y >= maxY) {
+      obstacle.y = maxY;
+      obstacle.vy = -Math.abs(obstacle.vy);
+    }
+  }
+}
+
+/**
  * Generates an initial set of non-overlapping floating waste objects across the river.
  */
 function setupWasteItems() {
@@ -737,13 +848,16 @@ function setupWasteItems() {
   for (let i = 0; i < wasteState.initialCount; i += 1) {
     let candidate = createWasteItem();
 
-    for (let attempt = 0; attempt < 15; attempt += 1) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
       const overlapsBoat = Math.hypot(candidate.x - skimmerBoat.x, candidate.y - skimmerBoat.y) < 95;
       const overlapsOther = wasteState.items.some(
         (other) => Math.hypot(candidate.x - other.x, candidate.y - other.y) < minSpacing
       );
+      const overlapsObstacle = obstacleState.items.some(
+        (obs) => Math.hypot(candidate.x - obs.x, candidate.y - obs.y) < obs.radius + candidate.radius + 14
+      );
 
-      if (!overlapsBoat && !overlapsOther) {
+      if (!overlapsBoat && !overlapsOther && !overlapsObstacle) {
         break;
       }
       candidate = createWasteItem();
@@ -1179,6 +1293,224 @@ function drawCollectionEffects() {
 }
 
 /**
+ * Draws water disturbance rings and shadows around river obstacles.
+ */
+function drawObstacleWaterContact(obstacle, time, bobY) {
+  const pulse = (time * 0.5 + obstacle.bobPhase * 0.25) % 1;
+  const ringAlpha = (1 - pulse) * 0.32;
+
+  ctx.fillStyle = 'rgba(3, 18, 32, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(2, 4 - bobY * 0.25, obstacle.radius * 0.95, obstacle.radius * 0.65, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(224, 251, 255, ${ringAlpha.toFixed(3)})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(
+    0,
+    1,
+    obstacle.radius * (0.88 + pulse * 0.38),
+    obstacle.radius * (0.62 + pulse * 0.28),
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.stroke();
+
+  if (obstacle.stationary) {
+    // Current-breaking white-water foam arc on the upstream side of stationary rocks
+    ctx.strokeStyle = 'rgba(235, 252, 255, 0.48)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, obstacle.radius * 0.95, Math.PI * 0.68, Math.PI * 1.32);
+    ctx.stroke();
+  }
+}
+
+function drawFloatingLog() {
+  // Protruding branch stub
+  ctx.fillStyle = '#5c3a1e';
+  ctx.strokeStyle = '#081824';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(4, -8);
+  ctx.lineTo(13, -17);
+  ctx.lineTo(17, -14);
+  ctx.lineTo(11, -7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Main cylindrical log body
+  ctx.fillStyle = '#6f4726';
+  ctx.beginPath();
+  ctx.roundRect(-27, -9, 54, 18, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // Exposed lighter wood grain on the cut ends
+  ctx.fillStyle = '#c49a6c';
+  ctx.beginPath();
+  ctx.ellipse(-25, 0, 3.2, 7.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(25, 0, 3.2, 7.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bark grain grooves and moss patch
+  ctx.strokeStyle = '#472b14';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-17, -4);
+  ctx.lineTo(15, -4);
+  ctx.moveTo(-12, 3);
+  ctx.lineTo(18, 3);
+  ctx.stroke();
+
+  ctx.fillStyle = '#4d7c3f';
+  ctx.beginPath();
+  ctx.ellipse(-6, -5.5, 7, 2.5, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawRiverRock(variant) {
+  const shadeShift = variant === 1 ? '#5b6b78' : '#4e5d6a';
+
+  // Angular multi-faceted boulder silhouette
+  ctx.fillStyle = shadeShift;
+  ctx.strokeStyle = '#081824';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-22, -4);
+  ctx.lineTo(-14, -18);
+  ctx.lineTo(6, -21);
+  ctx.lineTo(22, -9);
+  ctx.lineTo(20, 11);
+  ctx.lineTo(4, 20);
+  ctx.lineTo(-16, 15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Sunlit upper facet
+  ctx.fillStyle = '#7b8d9c';
+  ctx.beginPath();
+  ctx.moveTo(-16, -4);
+  ctx.lineTo(-11, -14);
+  ctx.lineTo(4, -17);
+  ctx.lineTo(13, -7);
+  ctx.lineTo(2, -1);
+  ctx.closePath();
+  ctx.fill();
+
+  // Deep shadow crack/facet
+  ctx.fillStyle = '#333f4a';
+  ctx.beginPath();
+  ctx.moveTo(-12, 12);
+  ctx.lineTo(3, 17);
+  ctx.lineTo(17, 9);
+  ctx.lineTo(8, 3);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawHazardBuoy(time) {
+  // Base float ring in hazard red and white stripes
+  ctx.fillStyle = '#d62828';
+  ctx.strokeStyle = '#081824';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8f9fa';
+  for (let i = 0; i < 4; i += 1) {
+    const startAngle = i * (Math.PI / 2) + 0.15;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 16, startAngle, startAngle + 0.55);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Dark steel tower collar
+  ctx.fillStyle = '#243642';
+  ctx.strokeStyle = '#081824';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Blinking hazard beacon on top
+  const blink = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * 5));
+  ctx.fillStyle = `rgba(255, 77, 77, ${blink.toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawHeavyTire() {
+  // Chunky dark rubber torus
+  ctx.fillStyle = '#222830';
+  ctx.strokeStyle = '#081824';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Inner water-filled tire hollow
+  ctx.fillStyle = '#0d3f5e';
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle sidewall tread ridges
+  ctx.strokeStyle = '#485461';
+  ctx.lineWidth = 1.8;
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i * Math.PI) / 3;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 11, Math.sin(a) * 11);
+    ctx.lineTo(Math.cos(a) * 16.5, Math.sin(a) * 16.5);
+    ctx.stroke();
+  }
+}
+
+const OBSTACLE_DRAWERS = {
+  log: (obs) => drawFloatingLog(obs.variant),
+  rock: (obs) => drawRiverRock(obs.variant),
+  buoy: (obs, time) => drawHazardBuoy(time),
+  tire: (obs) => drawHeavyTire(obs.variant),
+};
+
+/**
+ * Renders all non-collectible river obstacles.
+ */
+function drawObstacles(time) {
+  for (let i = 0; i < obstacleState.items.length; i += 1) {
+    const obstacle = obstacleState.items[i];
+    const bobY = obstacle.stationary
+      ? 0
+      : Math.sin(time * 1.9 + obstacle.bobPhase) * obstacle.bobAmp;
+    const tilt = obstacle.stationary
+      ? 0
+      : Math.sin(time * 1.4 + obstacle.bobPhase) * 0.04;
+    const drawer = OBSTACLE_DRAWERS[obstacle.type] || drawRiverRock;
+
+    ctx.save();
+    ctx.translate(obstacle.x, obstacle.y + bobY);
+    drawObstacleWaterContact(obstacle, time, bobY);
+    ctx.rotate(obstacle.rotation + tilt);
+    drawer(obstacle, time);
+    ctx.restore();
+  }
+}
+
+/**
  * Draws all layers of the river environment in back-to-front order.
  */
 function renderEnvironment() {
@@ -1186,6 +1518,7 @@ function renderEnvironment() {
   drawWavePatterns(environment.time);
   drawCurrentDetails(environment.time);
   drawRiverBanks(environment.time);
+  drawObstacles(environment.time);
   drawWasteItems(environment.time);
   drawSkimmerBoat(environment.time);
   drawCollectionEffects();
@@ -1359,6 +1692,7 @@ function gameLoop(timestamp) {
 
   updateEnvironment(dt);
   updateSkimmerBoat(dt);
+  updateObstacles(dt);
   updateWasteItems(dt);
   checkWasteCollections();
   updateCollectionEffects(dt);
@@ -1401,6 +1735,7 @@ function initCanvas() {
   }
 
   setupEnvironment();
+  setupObstacles();
   setupWasteItems();
   setupControls();
   renderEnvironment();
