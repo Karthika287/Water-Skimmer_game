@@ -14,7 +14,8 @@ const finalScoreValue = document.getElementById('finalScoreValue');
 const finalCollectedValue = document.getElementById('finalCollectedValue');
 const finalHitsValue = document.getElementById('finalHitsValue');
 const wasteBreakdownList = document.getElementById('wasteBreakdownList');
-const playAgainBtn = document.getElementById('playAgainBtn');
+const restartGameBtn = document.getElementById('restartGameBtn');
+const hudRestartBtn = document.getElementById('hudRestartBtn');
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -2077,11 +2078,12 @@ function resetRoundState() {
 }
 
 /**
- * Starts active gameplay only when invoked from the Start Game or Play Again button.
+ * Starts or restarts a fresh round of gameplay without refreshing the browser.
  */
-function startGame() {
+function restartGame() {
   resetRoundState();
   gameState.hasStarted = true;
+  environment.lastTimestamp = 0;
 
   if (startScreen) {
     startScreen.classList.add('is-hidden');
@@ -2089,18 +2091,28 @@ function startGame() {
   if (gameOverScreen) {
     gameOverScreen.classList.add('is-hidden');
   }
+  if (hudRestartBtn) {
+    hudRestartBtn.disabled = false;
+    hudRestartBtn.blur();
+  }
   if (startGameBtn) {
     startGameBtn.blur();
   }
-  if (playAgainBtn) {
-    playAgainBtn.blur();
+  if (restartGameBtn) {
+    restartGameBtn.blur();
+  }
+
+  renderEnvironment();
+
+  if (environment.rafId === null) {
+    environment.rafId = window.requestAnimationFrame(gameLoop);
   }
 }
 
 let startButtonBound = false;
 
 /**
- * Wires up the Start Game and Play Again button listeners once.
+ * Wires up the Start Game and Restart Game button listeners once.
  */
 function setupStartScreen() {
   if (startButtonBound) {
@@ -2108,10 +2120,13 @@ function setupStartScreen() {
   }
   startButtonBound = true;
   if (startGameBtn) {
-    startGameBtn.addEventListener('click', startGame);
+    startGameBtn.addEventListener('click', restartGame);
   }
-  if (playAgainBtn) {
-    playAgainBtn.addEventListener('click', startGame);
+  if (restartGameBtn) {
+    restartGameBtn.addEventListener('click', restartGame);
+  }
+  if (hudRestartBtn) {
+    hudRestartBtn.addEventListener('click', restartGame);
   }
 }
 
@@ -2169,6 +2184,9 @@ function initCanvas() {
   }
   if (gameOverScreen) {
     gameOverScreen.classList.add('is-hidden');
+  }
+  if (hudRestartBtn) {
+    hudRestartBtn.disabled = true;
   }
 
   setupEnvironment();

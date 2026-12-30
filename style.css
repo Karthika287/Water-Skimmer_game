@@ -84,7 +84,8 @@ body {
 .hud {
   display: flex;
   align-items: stretch;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .hud-card {
@@ -162,6 +163,41 @@ body {
 
 .hud-value.is-ended {
   color: #ff6b6b;
+}
+
+.hud-restart-btn {
+  padding: 10px 16px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-foam);
+  background: rgba(14, 58, 89, 0.75);
+  border: 1px solid rgba(92, 225, 230, 0.45);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.hud-restart-btn:hover:not(:disabled) {
+  background: rgba(24, 92, 134, 0.9);
+  border-color: var(--accent-aqua);
+  transform: translateY(-1px);
+}
+
+.hud-restart-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.hud-restart-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hud-restart-btn:focus-visible {
+  outline: 2px solid var(--accent-foam);
+  outline-offset: 2px;
 }
 
 .game-area {
@@ -474,8 +510,12 @@ kbd {
   }
 
   .hud-card {
-    flex: 1;
+    flex: 1 1 88px;
     min-width: 0;
+  }
+
+  .hud-restart-btn {
+    flex: 1 0 100%;
   }
 
   .instructions {
