@@ -6,6 +6,8 @@ const scoreDisplay = document.getElementById('scoreDisplay');
 const scoreDelta = document.getElementById('scoreDelta');
 const collectedDisplay = document.getElementById('collectedDisplay');
 const timerDisplay = document.getElementById('timerDisplay');
+const startScreen = document.getElementById('startScreen');
+const startGameBtn = document.getElementById('startGameBtn');
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -61,6 +63,7 @@ const gameState = {
   elapsedTime: 0,
   remainingTime: GAME_DURATION_SECONDS,
   lastDisplayedTime: '',
+  hasStarted: false,
   isGameOver: false,
   wasteSpeedMultiplier: 1,
   obstacleSpeedMultiplier: 1,
@@ -1874,6 +1877,10 @@ function setupControls() {
       event.preventDefault();
     }
 
+    if (!gameState.hasStarted || gameState.isGameOver) {
+      return;
+    }
+
     pressedKeys.add(token);
   });
 
@@ -1991,6 +1998,75 @@ function updateSkimmerBoat(dt) {
 }
 
 /**
+ * Resets round state so gameplay starts fresh from the start screen or replay.
+ */
+function resetRoundState() {
+  gameState.score = 0;
+  gameState.collectedCount = 0;
+  gameState.hitCount = 0;
+  gameState.elapsedTime = 0;
+  gameState.remainingTime = GAME_DURATION_SECONDS;
+  gameState.lastDisplayedTime = '';
+  gameState.isGameOver = false;
+  gameState.wasteSpeedMultiplier = 1;
+  gameState.obstacleSpeedMultiplier = 1;
+  gameState.screenShake = 0;
+  gameState.collectionEffects = [];
+
+  skimmerBoat.x = 220;
+  skimmerBoat.y = GAME_HEIGHT / 2;
+  skimmerBoat.vx = 0;
+  skimmerBoat.vy = 0;
+  skimmerBoat.angle = 0;
+  skimmerBoat.collectFlash = 0;
+  skimmerBoat.hitCooldown = 0;
+  skimmerBoat.hitFlash = 0;
+  skimmerBoat.hitSlowTimer = 0;
+
+  for (let i = 0; i < WASTE_TYPES.length; i += 1) {
+    gameState.collectedByType[WASTE_TYPES[i]] = 0;
+  }
+  if (gameState.scoreFlashTimerId !== null) {
+    window.clearTimeout(gameState.scoreFlashTimerId);
+    gameState.scoreFlashTimerId = null;
+  }
+
+  pressedKeys.clear();
+  updateScoreDisplay();
+  updateTimerDisplay();
+  setupObstacles();
+  setupWasteItems();
+}
+
+/**
+ * Starts active gameplay only when invoked from the Start Game button.
+ */
+function startGame() {
+  resetRoundState();
+  gameState.hasStarted = true;
+
+  if (startScreen) {
+    startScreen.classList.add('is-hidden');
+  }
+  if (startGameBtn) {
+    startGameBtn.blur();
+  }
+}
+
+let startButtonBound = false;
+
+/**
+ * Wires up the Start Game button listener once.
+ */
+function setupStartScreen() {
+  if (startButtonBound || !startGameBtn) {
+    return;
+  }
+  startButtonBound = true;
+  startGameBtn.addEventListener('click', startGame);
+}
+
+/**
  * Main requestAnimationFrame loop driving consistent updates and rendering.
  */
 function gameLoop(timestamp) {
@@ -2003,7 +2079,7 @@ function gameLoop(timestamp) {
 
   updateEnvironment(dt);
 
-  if (!gameState.isGameOver) {
+  if (gameState.hasStarted && !gameState.isGameOver) {
     updateTimer(dt);
     if (!gameState.isGameOver) {
       updateDifficulty(dt);
@@ -2022,7 +2098,7 @@ function gameLoop(timestamp) {
 }
 
 /**
- * Configures the canvas, resets HUD text, and starts the requestAnimationFrame loop.
+ * Configures the canvas, shows the start screen, and starts the ambient render loop.
  */
 function initCanvas() {
   if (!canvas || !ctx) {
@@ -2038,34 +2114,15 @@ function initCanvas() {
   canvas.width = GAME_WIDTH;
   canvas.height = GAME_HEIGHT;
 
-  gameState.score = 0;
-  gameState.collectedCount = 0;
-  gameState.hitCount = 0;
-  gameState.elapsedTime = 0;
-  gameState.remainingTime = GAME_DURATION_SECONDS;
-  gameState.lastDisplayedTime = '';
-  gameState.isGameOver = false;
-  gameState.wasteSpeedMultiplier = 1;
-  gameState.obstacleSpeedMultiplier = 1;
-  gameState.screenShake = 0;
-  skimmerBoat.hitCooldown = 0;
-  skimmerBoat.hitFlash = 0;
-  skimmerBoat.hitSlowTimer = 0;
-  for (let i = 0; i < WASTE_TYPES.length; i += 1) {
-    gameState.collectedByType[WASTE_TYPES[i]] = 0;
+  gameState.hasStarted = false;
+  if (startScreen) {
+    startScreen.classList.remove('is-hidden');
   }
-  gameState.collectionEffects = [];
-  if (gameState.scoreFlashTimerId !== null) {
-    window.clearTimeout(gameState.scoreFlashTimerId);
-    gameState.scoreFlashTimerId = null;
-  }
-  updateScoreDisplay();
-  updateTimerDisplay();
 
   setupEnvironment();
-  setupObstacles();
-  setupWasteItems();
+  resetRoundState();
   setupControls();
+  setupStartScreen();
   renderEnvironment();
   environment.lastTimestamp = 0;
   environment.rafId = window.requestAnimationFrame(gameLoop);

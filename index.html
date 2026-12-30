@@ -38,6 +38,27 @@
         <canvas id="gameCanvas" width="960" height="540">
           Your browser does not support the HTML5 Canvas element.
         </canvas>
+
+        <div id="startScreen" class="start-screen" role="dialog" aria-labelledby="startTitle" aria-describedby="startDesc">
+          <div class="start-card">
+            <span class="start-eyebrow">River Cleanup Challenge</span>
+            <h2 id="startTitle" class="start-title">Water Skimmer</h2>
+            <p id="startDesc" class="start-description">
+              Steer your skimmer boat across the river, scoop up floating waste before time runs out, and dodge hazardous debris.
+            </p>
+
+            <div class="start-controls">
+              <span class="start-controls-label">Keyboard Controls</span>
+              <p class="start-controls-keys">
+                Use <kbd>Arrow Keys</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to steer
+              </p>
+            </div>
+
+            <button id="startGameBtn" class="start-button" type="button">
+              Start Game
+            </button>
+          </div>
+        </div>
       </div>
     </main>
 
