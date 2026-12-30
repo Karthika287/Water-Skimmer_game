@@ -126,6 +126,10 @@ body {
   transform: translateY(0);
 }
 
+.score-delta.is-penalty {
+  color: #ff6b6b;
+}
+
 .hud-label {
   font-size: 0.72rem;
   font-weight: 700;
@@ -145,6 +149,11 @@ body {
 .hud-value.is-updated {
   transform: scale(1.12);
   color: #ffe885;
+}
+
+.hud-value.is-penalty {
+  transform: scale(1.08);
+  color: #ff6b6b;
 }
 
 .game-area {

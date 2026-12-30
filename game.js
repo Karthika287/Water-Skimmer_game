@@ -27,7 +27,12 @@ const skimmerBoat = {
   marginBank: 34,
   angle: 0,
   collectFlash: 0,
+  hitCooldown: 0,
+  hitFlash: 0,
+  hitSlowTimer: 0,
 };
+
+const OBSTACLE_HIT_PENALTY = 15;
 
 const WASTE_CATALOG = {
   can: { label: 'Can', points: 10, radius: 15, color: '#ff858d' },
@@ -42,6 +47,7 @@ const WASTE_TYPES = Object.keys(WASTE_CATALOG);
 const gameState = {
   score: 0,
   collectedCount: 0,
+  hitCount: 0,
   collectedByType: {
     can: 0,
     cup: 0,
@@ -50,6 +56,7 @@ const gameState = {
     bag: 0,
   },
   scoreFlashTimerId: null,
+  screenShake: 0,
   collectionEffects: [],
 };
 
@@ -75,10 +82,10 @@ const wasteState = {
 };
 
 const OBSTACLE_CATALOG = {
-  log: { label: 'Floating Log', radius: 24, stationary: false },
-  rock: { label: 'River Rock', radius: 24, stationary: true },
-  buoy: { label: 'Hazard Buoy', radius: 19, stationary: false },
-  tire: { label: 'Heavy Tire', radius: 21, stationary: false },
+  log: { label: 'Floating Log', radius: 24, hitRadius: 10, stationary: false },
+  rock: { label: 'River Rock', radius: 24, hitRadius: 21, stationary: true },
+  buoy: { label: 'Hazard Buoy', radius: 19, hitRadius: 17, stationary: false },
+  tire: { label: 'Heavy Tire', radius: 21, hitRadius: 19, stationary: false },
 };
 
 const OBSTACLE_TYPES = Object.keys(OBSTACLE_CATALOG);
@@ -673,7 +680,7 @@ function drawBoatHull(time) {
 }
 
 /**
- * Renders the main Water Skimmer boat with subtle floating and rocking water motion.
+ * Renders the main Water Skimmer boat with subtle floating, rocking, and impact feedback.
  */
 function drawSkimmerBoat(time) {
   const speed = Math.hypot(skimmerBoat.vx, skimmerBoat.vy);
@@ -691,9 +698,23 @@ function drawSkimmerBoat(time) {
   ctx.rotate(skimmerBoat.angle + rockAngle);
   ctx.scale(buoyancyScale, 2 - buoyancyScale);
 
+  // Brief visibility pulse while recovering from an obstacle hit
+  if (skimmerBoat.hitCooldown > 0) {
+    const blink = Math.sin(time * 28) > 0 ? 0.58 : 1;
+    ctx.globalAlpha = blink;
+  }
+
   drawBoatWake(time, bobY, speedRatio);
   drawCollectionMechanism(time, speedRatio);
   drawBoatHull(time);
+
+  // Brief red warning overlay on impact
+  if (skimmerBoat.hitFlash > 0) {
+    ctx.fillStyle = `rgba(255, 72, 72, ${(skimmerBoat.hitFlash * 0.55).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(-2, 0, 40, 21, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.restore();
 }
@@ -1148,18 +1169,26 @@ function getWasteSpec(type) {
 function updateScoreDisplay(lastDelta) {
   if (scoreDisplay) {
     scoreDisplay.textContent = String(gameState.score);
+    scoreDisplay.classList.remove('is-updated', 'is-penalty');
   }
   if (collectedDisplay) {
     collectedDisplay.textContent = String(gameState.collectedCount);
   }
+  if (scoreDelta) {
+    scoreDelta.classList.remove('is-visible', 'is-penalty');
+  }
 
-  if (typeof lastDelta === 'number' && lastDelta > 0) {
+  if (typeof lastDelta === 'number' && lastDelta !== 0) {
+    const isPenalty = lastDelta < 0;
     if (scoreDelta) {
-      scoreDelta.textContent = `+${lastDelta}`;
+      scoreDelta.textContent = isPenalty ? String(lastDelta) : `+${lastDelta}`;
       scoreDelta.classList.add('is-visible');
+      if (isPenalty) {
+        scoreDelta.classList.add('is-penalty');
+      }
     }
     if (scoreDisplay) {
-      scoreDisplay.classList.add('is-updated');
+      scoreDisplay.classList.add(isPenalty ? 'is-penalty' : 'is-updated');
     }
 
     if (gameState.scoreFlashTimerId !== null) {
@@ -1167,22 +1196,41 @@ function updateScoreDisplay(lastDelta) {
     }
     gameState.scoreFlashTimerId = window.setTimeout(() => {
       if (scoreDelta) {
-        scoreDelta.classList.remove('is-visible');
+        scoreDelta.classList.remove('is-visible', 'is-penalty');
       }
       if (scoreDisplay) {
-        scoreDisplay.classList.remove('is-updated');
+        scoreDisplay.classList.remove('is-updated', 'is-penalty');
       }
       gameState.scoreFlashTimerId = null;
     }, 550);
-  } else {
-    if (scoreDelta) {
-      scoreDelta.textContent = '';
-      scoreDelta.classList.remove('is-visible');
-    }
-    if (scoreDisplay) {
-      scoreDisplay.classList.remove('is-updated');
-    }
+  } else if (scoreDelta) {
+    scoreDelta.textContent = '';
   }
+}
+
+/**
+ * Transforms a world-space point into the boat's rotated local coordinate space.
+ */
+function toBoatLocal(worldX, worldY) {
+  const dx = worldX - skimmerBoat.x;
+  const dy = worldY - skimmerBoat.y;
+  const cosA = Math.cos(-skimmerBoat.angle);
+  const sinA = Math.sin(-skimmerBoat.angle);
+  return {
+    x: dx * cosA - dy * sinA,
+    y: dx * sinA + dy * cosA,
+  };
+}
+
+/**
+ * Returns true if a circle in boat-local space overlaps an axis-aligned local box.
+ */
+function circleHitsLocalBox(localX, localY, radius, minX, maxX, minY, maxY) {
+  const closestX = Math.max(minX, Math.min(maxX, localX));
+  const closestY = Math.max(minY, Math.min(maxY, localY));
+  const distX = localX - closestX;
+  const distY = localY - closestY;
+  return distX * distX + distY * distY <= radius * radius;
 }
 
 /**
@@ -1198,10 +1246,10 @@ function awardPointsForWaste(item) {
 
   skimmerBoat.collectFlash = 1;
   gameState.collectionEffects.push({
+    kind: 'collect',
     x: item.x,
     y: item.y,
-    points: spec.points,
-    label: spec.label,
+    text: `+${spec.points} ${spec.label}`,
     color: spec.color,
     age: 0,
     duration: 0.75,
@@ -1212,23 +1260,9 @@ function awardPointsForWaste(item) {
  * Checks if a floating waste item touches the boat's front skimmer collection area.
  */
 function isInCollectionArea(item) {
-  const dx = item.x - skimmerBoat.x;
-  const dy = item.y - skimmerBoat.y;
-  const cosA = Math.cos(-skimmerBoat.angle);
-  const sinA = Math.sin(-skimmerBoat.angle);
-
-  // Transform waste center into boat-local coordinates
-  const localX = dx * cosA - dy * sinA;
-  const localY = dx * sinA + dy * cosA;
-
+  const local = toBoatLocal(item.x, item.y);
   // Front skimmer net/scoop region spans local x: [26, 58], y: [-21, 21]
-  const closestX = Math.max(26, Math.min(58, localX));
-  const closestY = Math.max(-21, Math.min(21, localY));
-  const distX = localX - closestX;
-  const distY = localY - closestY;
-  const hitRadius = item.radius * 0.95;
-
-  return distX * distX + distY * distY <= hitRadius * hitRadius;
+  return circleHitsLocalBox(local.x, local.y, item.radius * 0.95, 26, 58, -21, 21);
 }
 
 /**
@@ -1247,11 +1281,108 @@ function checkWasteCollections() {
 }
 
 /**
- * Updates short-lived splash/score popups and net highlight decay.
+ * Checks whether an obstacle overlaps the boat's solid hull footprint.
+ */
+function doesObstacleHitBoat(obstacle) {
+  const spec = OBSTACLE_CATALOG[obstacle.type] || OBSTACLE_CATALOG.rock;
+
+  if (obstacle.type === 'log') {
+    // Sample three circles along the rotated log spine for accurate elongated collision
+    const cosR = Math.cos(obstacle.rotation);
+    const sinR = Math.sin(obstacle.rotation);
+    const offsets = [-17, 0, 17];
+    for (let i = 0; i < offsets.length; i += 1) {
+      const sampleX = obstacle.x + cosR * offsets[i];
+      const sampleY = obstacle.y + sinR * offsets[i];
+      const local = toBoatLocal(sampleX, sampleY);
+      if (circleHitsLocalBox(local.x, local.y, spec.hitRadius, -38, 34, -17, 17)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const local = toBoatLocal(obstacle.x, obstacle.y);
+  return circleHitsLocalBox(local.x, local.y, spec.hitRadius, -38, 34, -17, 17);
+}
+
+/**
+ * Applies score penalty, knockback impulse, slowdown, and visual feedback on obstacle hit.
+ */
+function applyObstaclePenalty(obstacle) {
+  const previousScore = gameState.score;
+  gameState.score = Math.max(0, gameState.score - OBSTACLE_HIT_PENALTY);
+  const actualLoss = gameState.score - previousScore;
+
+  gameState.hitCount += 1;
+  updateScoreDisplay(actualLoss);
+
+  // Push the boat smoothly away from the obstacle center
+  let dx = skimmerBoat.x - obstacle.x;
+  let dy = skimmerBoat.y - obstacle.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  dx /= dist;
+  dy /= dist;
+
+  skimmerBoat.vx = dx * 210;
+  skimmerBoat.vy = dy * 210;
+  skimmerBoat.x += dx * 8;
+  skimmerBoat.y += dy * 8;
+  clampBoatToRiver();
+
+  skimmerBoat.hitCooldown = 1.1;
+  skimmerBoat.hitFlash = 1;
+  skimmerBoat.hitSlowTimer = 0.45;
+  gameState.screenShake = 0.25;
+
+  const impactX = (skimmerBoat.x + obstacle.x) * 0.5;
+  const impactY = (skimmerBoat.y + obstacle.y) * 0.5;
+  gameState.collectionEffects.push({
+    kind: 'hit',
+    x: impactX,
+    y: impactY,
+    text: actualLoss < 0 ? `${actualLoss} Impact!` : 'Impact!',
+    color: '#ff6b6b',
+    age: 0,
+    duration: 0.8,
+  });
+}
+
+/**
+ * Detects boat collisions with river obstacles without affecting waste collection.
+ */
+function checkObstacleCollisions() {
+  if (skimmerBoat.hitCooldown > 0) {
+    return;
+  }
+
+  for (let i = 0; i < obstacleState.items.length; i += 1) {
+    const obstacle = obstacleState.items[i];
+    if (doesObstacleHitBoat(obstacle)) {
+      applyObstaclePenalty(obstacle);
+      break;
+    }
+  }
+}
+
+/**
+ * Updates short-lived splash/impact popups and boat feedback timers.
  */
 function updateCollectionEffects(dt) {
   if (skimmerBoat.collectFlash > 0) {
     skimmerBoat.collectFlash = Math.max(0, skimmerBoat.collectFlash - dt * 4);
+  }
+  if (skimmerBoat.hitCooldown > 0) {
+    skimmerBoat.hitCooldown = Math.max(0, skimmerBoat.hitCooldown - dt);
+  }
+  if (skimmerBoat.hitFlash > 0) {
+    skimmerBoat.hitFlash = Math.max(0, skimmerBoat.hitFlash - dt * 3.5);
+  }
+  if (skimmerBoat.hitSlowTimer > 0) {
+    skimmerBoat.hitSlowTimer = Math.max(0, skimmerBoat.hitSlowTimer - dt);
+  }
+  if (gameState.screenShake > 0) {
+    gameState.screenShake = Math.max(0, gameState.screenShake - dt);
   }
 
   for (let i = gameState.collectionEffects.length - 1; i >= 0; i -= 1) {
@@ -1264,7 +1395,7 @@ function updateCollectionEffects(dt) {
 }
 
 /**
- * Renders splash rings and floating score popups for recently collected waste.
+ * Renders splash/impact rings and floating score popups.
  */
 function drawCollectionEffects() {
   ctx.save();
@@ -1276,16 +1407,19 @@ function drawCollectionEffects() {
     const effect = gameState.collectionEffects[i];
     const progress = effect.age / effect.duration;
     const alpha = 1 - progress;
+    const isHit = effect.kind === 'hit';
 
-    ctx.strokeStyle = `rgba(184, 251, 255, ${(alpha * 0.8).toFixed(3)})`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isHit
+      ? `rgba(255, 107, 107, ${(alpha * 0.9).toFixed(3)})`
+      : `rgba(184, 251, 255, ${(alpha * 0.8).toFixed(3)})`;
+    ctx.lineWidth = isHit ? 2.6 : 2;
     ctx.beginPath();
-    ctx.arc(effect.x, effect.y, 10 + progress * 22, 0, Math.PI * 2);
+    ctx.arc(effect.x, effect.y, (isHit ? 14 : 10) + progress * 24, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.globalAlpha = Math.max(0, alpha);
     ctx.fillStyle = effect.color || '#ffe885';
-    ctx.fillText(`+${effect.points} ${effect.label}`, effect.x, effect.y - 12 - progress * 22);
+    ctx.fillText(effect.text, effect.x, effect.y - 12 - progress * 22);
     ctx.globalAlpha = 1;
   }
 
@@ -1514,6 +1648,14 @@ function drawObstacles(time) {
  * Draws all layers of the river environment in back-to-front order.
  */
 function renderEnvironment() {
+  ctx.save();
+  if (gameState.screenShake > 0) {
+    const intensity = (gameState.screenShake / 0.25) * 4;
+    const shakeX = (Math.random() - 0.5) * 2 * intensity;
+    const shakeY = (Math.random() - 0.5) * 2 * intensity;
+    ctx.translate(shakeX, shakeY);
+  }
+
   drawRiverWater();
   drawWavePatterns(environment.time);
   drawCurrentDetails(environment.time);
@@ -1522,6 +1664,7 @@ function renderEnvironment() {
   drawWasteItems(environment.time);
   drawSkimmerBoat(environment.time);
   drawCollectionEffects();
+  ctx.restore();
 }
 
 /**
@@ -1594,54 +1737,9 @@ function setupControls() {
 }
 
 /**
- * Updates skimmer boat velocity, position, tilt, and river boundary clamping.
+ * Clamps the boat inside both the canvas edges and the curved riverbanks.
  */
-function updateSkimmerBoat(dt) {
-  let inputX = 0;
-  let inputY = 0;
-
-  if (isDirectionHeld('left')) {
-    inputX -= 1;
-  }
-  if (isDirectionHeld('right')) {
-    inputX += 1;
-  }
-  if (isDirectionHeld('up')) {
-    inputY -= 1;
-  }
-  if (isDirectionHeld('down')) {
-    inputY += 1;
-  }
-
-  // Normalize diagonal input so diagonal speed matches cardinal speed
-  if (inputX !== 0 && inputY !== 0) {
-    const invSqrt2 = Math.SQRT1_2;
-    inputX *= invSqrt2;
-    inputY *= invSqrt2;
-  }
-
-  const targetVx = inputX * skimmerBoat.maxSpeed;
-  const targetVy = inputY * skimmerBoat.maxSpeed;
-
-  const xRate = inputX !== 0 ? skimmerBoat.accelRate : skimmerBoat.dragRate;
-  const yRate = inputY !== 0 ? skimmerBoat.accelRate : skimmerBoat.dragRate;
-  const xBlend = 1 - Math.exp(-xRate * dt);
-  const yBlend = 1 - Math.exp(-yRate * dt);
-
-  skimmerBoat.vx += (targetVx - skimmerBoat.vx) * xBlend;
-  skimmerBoat.vy += (targetVy - skimmerBoat.vy) * yBlend;
-
-  if (Math.abs(skimmerBoat.vx) < 0.5 && inputX === 0) {
-    skimmerBoat.vx = 0;
-  }
-  if (Math.abs(skimmerBoat.vy) < 0.5 && inputY === 0) {
-    skimmerBoat.vy = 0;
-  }
-
-  skimmerBoat.x += skimmerBoat.vx * dt;
-  skimmerBoat.y += skimmerBoat.vy * dt;
-
-  // Keep the boat and front skimmer arms inside both the canvas and river channel
+function clampBoatToRiver() {
   const minX = skimmerBoat.marginLeft;
   const maxX = GAME_WIDTH - skimmerBoat.marginRight;
   if (skimmerBoat.x <= minX) {
@@ -1672,6 +1770,60 @@ function updateSkimmerBoat(dt) {
       skimmerBoat.vy = 0;
     }
   }
+}
+
+/**
+ * Updates skimmer boat velocity, position, tilt, and river boundary clamping.
+ */
+function updateSkimmerBoat(dt) {
+  let inputX = 0;
+  let inputY = 0;
+
+  if (isDirectionHeld('left')) {
+    inputX -= 1;
+  }
+  if (isDirectionHeld('right')) {
+    inputX += 1;
+  }
+  if (isDirectionHeld('up')) {
+    inputY -= 1;
+  }
+  if (isDirectionHeld('down')) {
+    inputY += 1;
+  }
+
+  // Normalize diagonal input so diagonal speed matches cardinal speed
+  if (inputX !== 0 && inputY !== 0) {
+    const invSqrt2 = Math.SQRT1_2;
+    inputX *= invSqrt2;
+    inputY *= invSqrt2;
+  }
+
+  const effectiveMaxSpeed = skimmerBoat.hitSlowTimer > 0
+    ? skimmerBoat.maxSpeed * 0.55
+    : skimmerBoat.maxSpeed;
+  const targetVx = inputX * effectiveMaxSpeed;
+  const targetVy = inputY * effectiveMaxSpeed;
+
+  const xRate = inputX !== 0 ? skimmerBoat.accelRate : skimmerBoat.dragRate;
+  const yRate = inputY !== 0 ? skimmerBoat.accelRate : skimmerBoat.dragRate;
+  const xBlend = 1 - Math.exp(-xRate * dt);
+  const yBlend = 1 - Math.exp(-yRate * dt);
+
+  skimmerBoat.vx += (targetVx - skimmerBoat.vx) * xBlend;
+  skimmerBoat.vy += (targetVy - skimmerBoat.vy) * yBlend;
+
+  if (Math.abs(skimmerBoat.vx) < 0.5 && inputX === 0) {
+    skimmerBoat.vx = 0;
+  }
+  if (Math.abs(skimmerBoat.vy) < 0.5 && inputY === 0) {
+    skimmerBoat.vy = 0;
+  }
+
+  skimmerBoat.x += skimmerBoat.vx * dt;
+  skimmerBoat.y += skimmerBoat.vy * dt;
+
+  clampBoatToRiver();
 
   // Smoothly bank the bow angle toward vertical steering velocity
   const targetAngle = (skimmerBoat.vy / skimmerBoat.maxSpeed) * 0.26;
@@ -1695,6 +1847,7 @@ function gameLoop(timestamp) {
   updateObstacles(dt);
   updateWasteItems(dt);
   checkWasteCollections();
+  checkObstacleCollisions();
   updateCollectionEffects(dt);
   renderEnvironment();
 
@@ -1720,6 +1873,11 @@ function initCanvas() {
 
   gameState.score = 0;
   gameState.collectedCount = 0;
+  gameState.hitCount = 0;
+  gameState.screenShake = 0;
+  skimmerBoat.hitCooldown = 0;
+  skimmerBoat.hitFlash = 0;
+  skimmerBoat.hitSlowTimer = 0;
   for (let i = 0; i < WASTE_TYPES.length; i += 1) {
     gameState.collectedByType[WASTE_TYPES[i]] = 0;
   }
