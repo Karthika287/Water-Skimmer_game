@@ -31,8 +31,6 @@ const skimmerBoat = {
   maxSpeed: 300,
   accelRate: 12.5,
   dragRate: 7.5,
-  length: 88,
-  beam: 46,
   marginLeft: 56,
   marginRight: 68,
   marginBank: 38,
@@ -105,7 +103,6 @@ const ALL_CONTROL_KEYS = new Set([
 
 const wasteState = {
   items: [],
-  initialCount: 15,
   targetCount: 15,
   spawnTimer: 0,
 };
@@ -1063,7 +1060,7 @@ function setupWasteItems() {
   wasteState.spawnTimer = 0;
   const minSpacing = 48;
 
-  for (let i = 0; i < wasteState.initialCount; i += 1) {
+  for (let i = 0; i < wasteState.targetCount; i += 1) {
     let candidate = createWasteItem();
 
     for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -1868,10 +1865,10 @@ function drawHeavyTire() {
 }
 
 const OBSTACLE_DRAWERS = {
-  log: (obs) => drawFloatingLog(obs.variant),
+  log: () => drawFloatingLog(),
   rock: (obs) => drawRiverRock(obs.variant),
   buoy: (obs, time) => drawHazardBuoy(time),
-  tire: (obs) => drawHeavyTire(obs.variant),
+  tire: () => drawHeavyTire(),
 };
 
 /**
