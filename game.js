@@ -44,10 +44,22 @@ const WASTE_CATALOG = {
 
 const WASTE_TYPES = Object.keys(WASTE_CATALOG);
 
+const DIFFICULTY_CONFIG = {
+  rampTauSeconds: 65,
+  scoreSecondsEquivalent: 1.2,
+  maxWasteSpeedBoost: 1.2, // Up to 2.2x base waste drift speed
+  maxObstacleSpeedBoost: 1.4, // Up to 2.4x base moving obstacle speed
+  baseWasteSpawnInterval: 1.35,
+  minWasteSpawnInterval: 0.65,
+};
+
 const gameState = {
   score: 0,
   collectedCount: 0,
   hitCount: 0,
+  elapsedTime: 0,
+  wasteSpeedMultiplier: 1,
+  obstacleSpeedMultiplier: 1,
   collectedByType: {
     can: 0,
     cup: 0,
@@ -79,6 +91,8 @@ const ALL_CONTROL_KEYS = new Set([
 const wasteState = {
   items: [],
   initialCount: 15,
+  targetCount: 15,
+  spawnTimer: 0,
 };
 
 const OBSTACLE_CATALOG = {
@@ -429,10 +443,11 @@ function drawRiverBanks(time) {
  */
 function updateEnvironment(dt) {
   environment.time += dt;
+  const currentBoost = 1 + (gameState.wasteSpeedMultiplier - 1) * 0.4;
 
   for (let i = 0; i < environment.currentStreaks.length; i += 1) {
     const streak = environment.currentStreaks[i];
-    streak.x += streak.speed * dt;
+    streak.x += streak.speed * currentBoost * dt;
     if (streak.x > GAME_WIDTH + 20) {
       streak.x = -streak.length - 20;
     }
@@ -440,7 +455,7 @@ function updateEnvironment(dt) {
 
   for (let i = 0; i < environment.sparkles.length; i += 1) {
     const glint = environment.sparkles[i];
-    glint.x += glint.speed * dt;
+    glint.x += glint.speed * currentBoost * dt;
     if (glint.x > GAME_WIDTH + 10) {
       glint.x = -10;
     }
@@ -823,18 +838,55 @@ function setupObstacles() {
 }
 
 /**
+ * Gradually scales waste and obstacle speed multipliers as gameplay progresses.
+ */
+function updateDifficulty(dt) {
+  gameState.elapsedTime += dt;
+  const effectiveProgress =
+    gameState.elapsedTime + gameState.collectedCount * DIFFICULTY_CONFIG.scoreSecondsEquivalent;
+  const curve = 1 - Math.exp(-effectiveProgress / DIFFICULTY_CONFIG.rampTauSeconds);
+
+  gameState.wasteSpeedMultiplier = 1 + curve * DIFFICULTY_CONFIG.maxWasteSpeedBoost;
+  gameState.obstacleSpeedMultiplier = 1 + curve * DIFFICULTY_CONFIG.maxObstacleSpeedBoost;
+}
+
+/**
+ * Spawns a single non-overlapping waste item safely clear of the boat and obstacles.
+ */
+function spawnReplenishmentWaste() {
+  const minSpacing = 48;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const candidate = createWasteItem();
+    const clearOfBoat = Math.hypot(candidate.x - skimmerBoat.x, candidate.y - skimmerBoat.y) >= 120;
+    const clearOfWaste = wasteState.items.every(
+      (other) => Math.hypot(candidate.x - other.x, candidate.y - other.y) >= minSpacing
+    );
+    const clearOfObstacles = obstacleState.items.every(
+      (obs) => Math.hypot(candidate.x - obs.x, candidate.y - obs.y) >= obs.radius + candidate.radius + 16
+    );
+
+    if (clearOfBoat && clearOfWaste && clearOfObstacles) {
+      wasteState.items.push(candidate);
+      return;
+    }
+  }
+}
+
+/**
  * Updates slow drift and river channel containment for non-stationary obstacles.
  */
 function updateObstacles(dt) {
+  const speedScale = gameState.obstacleSpeedMultiplier;
+
   for (let i = 0; i < obstacleState.items.length; i += 1) {
     const obstacle = obstacleState.items[i];
     if (obstacle.stationary) {
       continue;
     }
 
-    obstacle.x += obstacle.vx * dt;
-    obstacle.y += obstacle.vy * dt;
-    obstacle.rotation += obstacle.spinSpeed * dt;
+    obstacle.x += obstacle.vx * speedScale * dt;
+    obstacle.y += obstacle.vy * speedScale * dt;
+    obstacle.rotation += obstacle.spinSpeed * speedScale * dt;
 
     const minX = obstacle.radius + 18;
     const maxX = GAME_WIDTH - obstacle.radius - 18;
@@ -864,6 +916,7 @@ function updateObstacles(dt) {
  */
 function setupWasteItems() {
   wasteState.items = [];
+  wasteState.spawnTimer = 0;
   const minSpacing = 48;
 
   for (let i = 0; i < wasteState.initialCount; i += 1) {
@@ -893,14 +946,15 @@ function setupWasteItems() {
  */
 function updateWasteItems(dt) {
   const time = environment.time;
+  const speedScale = gameState.wasteSpeedMultiplier;
 
   for (let i = 0; i < wasteState.items.length; i += 1) {
     const item = wasteState.items[i];
     const eddySway = Math.sin(time * item.swayFreq + item.swayPhase) * item.swayAmp;
 
-    item.x += (item.vx + eddySway * 0.35) * dt;
-    item.y += (item.vy + eddySway) * dt;
-    item.rotation += item.spinSpeed * dt;
+    item.x += (item.vx * speedScale + eddySway * 0.35) * dt;
+    item.y += (item.vy * speedScale + eddySway) * dt;
+    item.rotation += item.spinSpeed * speedScale * dt;
 
     // Keep items smoothly inside the horizontal canvas boundaries
     const minX = item.radius + 10;
@@ -924,6 +978,24 @@ function updateWasteItems(dt) {
       item.y = maxY;
       item.vy = -Math.abs(item.vy);
     }
+  }
+
+  // Gently replenish collected waste items so progressive gameplay continues smoothly
+  if (wasteState.items.length < wasteState.targetCount) {
+    wasteState.spawnTimer += dt;
+    const spawnRatio =
+      (speedScale - 1) / DIFFICULTY_CONFIG.maxWasteSpeedBoost;
+    const interval =
+      DIFFICULTY_CONFIG.baseWasteSpawnInterval -
+      spawnRatio *
+        (DIFFICULTY_CONFIG.baseWasteSpawnInterval - DIFFICULTY_CONFIG.minWasteSpawnInterval);
+
+    if (wasteState.spawnTimer >= interval) {
+      wasteState.spawnTimer = 0;
+      spawnReplenishmentWaste();
+    }
+  } else {
+    wasteState.spawnTimer = 0;
   }
 }
 
@@ -1842,6 +1914,7 @@ function gameLoop(timestamp) {
   const dt = Math.min(Math.max((timestamp - environment.lastTimestamp) / 1000, 0), 0.05);
   environment.lastTimestamp = timestamp;
 
+  updateDifficulty(dt);
   updateEnvironment(dt);
   updateSkimmerBoat(dt);
   updateObstacles(dt);
@@ -1874,6 +1947,9 @@ function initCanvas() {
   gameState.score = 0;
   gameState.collectedCount = 0;
   gameState.hitCount = 0;
+  gameState.elapsedTime = 0;
+  gameState.wasteSpeedMultiplier = 1;
+  gameState.obstacleSpeedMultiplier = 1;
   gameState.screenShake = 0;
   skimmerBoat.hitCooldown = 0;
   skimmerBoat.hitFlash = 0;
