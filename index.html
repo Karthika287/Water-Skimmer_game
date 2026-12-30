@@ -39,11 +39,11 @@
           Your browser does not support the HTML5 Canvas element.
         </canvas>
 
-        <div id="startScreen" class="start-screen" role="dialog" aria-labelledby="startTitle" aria-describedby="startDesc">
-          <div class="start-card">
-            <span class="start-eyebrow">River Cleanup Challenge</span>
-            <h2 id="startTitle" class="start-title">Water Skimmer</h2>
-            <p id="startDesc" class="start-description">
+        <div id="startScreen" class="overlay-screen" role="dialog" aria-labelledby="startTitle" aria-describedby="startDesc">
+          <div class="overlay-card">
+            <span class="overlay-eyebrow">River Cleanup Challenge</span>
+            <h2 id="startTitle" class="overlay-title">Water Skimmer</h2>
+            <p id="startDesc" class="overlay-description">
               Steer your skimmer boat across the river, scoop up floating waste before time runs out, and dodge hazardous debris.
             </p>
 
@@ -54,8 +54,42 @@
               </p>
             </div>
 
-            <button id="startGameBtn" class="start-button" type="button">
+            <button id="startGameBtn" class="overlay-button" type="button">
               Start Game
+            </button>
+          </div>
+        </div>
+
+        <div id="gameOverScreen" class="overlay-screen is-hidden" role="dialog" aria-labelledby="gameOverTitle" aria-describedby="completionMessage">
+          <div class="overlay-card game-over-card">
+            <span class="overlay-eyebrow">Shift Complete</span>
+            <h2 id="gameOverTitle" class="overlay-title">Time's Up!</h2>
+            <p id="completionMessage" class="overlay-description">
+              Great effort! You cleared plenty of river waste.
+            </p>
+
+            <div class="results-summary">
+              <div class="result-stat">
+                <span class="result-label">Final Score</span>
+                <span id="finalScoreValue" class="result-value result-value-accent">0</span>
+              </div>
+              <div class="result-stat">
+                <span class="result-label">Waste Collected</span>
+                <span id="finalCollectedValue" class="result-value">0</span>
+              </div>
+              <div class="result-stat">
+                <span class="result-label">Obstacle Hits</span>
+                <span id="finalHitsValue" class="result-value">0</span>
+              </div>
+            </div>
+
+            <div class="waste-breakdown" aria-label="Collected waste breakdown">
+              <span class="breakdown-title">Collected Waste Breakdown</span>
+              <ul id="wasteBreakdownList" class="breakdown-list"></ul>
+            </div>
+
+            <button id="playAgainBtn" class="overlay-button" type="button">
+              Play Again
             </button>
           </div>
         </div>

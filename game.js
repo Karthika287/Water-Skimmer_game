@@ -8,6 +8,13 @@ const collectedDisplay = document.getElementById('collectedDisplay');
 const timerDisplay = document.getElementById('timerDisplay');
 const startScreen = document.getElementById('startScreen');
 const startGameBtn = document.getElementById('startGameBtn');
+const gameOverScreen = document.getElementById('gameOverScreen');
+const completionMessage = document.getElementById('completionMessage');
+const finalScoreValue = document.getElementById('finalScoreValue');
+const finalCollectedValue = document.getElementById('finalCollectedValue');
+const finalHitsValue = document.getElementById('finalHitsValue');
+const wasteBreakdownList = document.getElementById('wasteBreakdownList');
+const playAgainBtn = document.getElementById('playAgainBtn');
 
 const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
@@ -876,6 +883,67 @@ function updateTimerDisplay() {
 }
 
 /**
+ * Returns an encouraging completion message based on round performance.
+ */
+function getCompletionMessage() {
+  if (gameState.score >= 350 || gameState.collectedCount >= 18) {
+    return 'Outstanding skimming! The river is sparkling clean thanks to your quick steering.';
+  }
+  if (gameState.score >= 180 || gameState.collectedCount >= 9) {
+    return 'Great effort! You cleared plenty of river waste while navigating the hazards.';
+  }
+  if (gameState.collectedCount > 0) {
+    return 'Good start! Scoop higher-value bottles and bags while dodging obstacles to boost your score.';
+  }
+  return 'Shift complete! Steer the skimmer net into floating waste to clean up the waterway.';
+}
+
+/**
+ * Populates and displays the game-over screen overlay when time runs out.
+ */
+function showGameOverScreen() {
+  if (finalScoreValue) {
+    finalScoreValue.textContent = String(gameState.score);
+  }
+  if (finalCollectedValue) {
+    finalCollectedValue.textContent = String(gameState.collectedCount);
+  }
+  if (finalHitsValue) {
+    finalHitsValue.textContent = String(gameState.hitCount);
+  }
+  if (completionMessage) {
+    completionMessage.textContent = getCompletionMessage();
+  }
+
+  if (wasteBreakdownList) {
+    wasteBreakdownList.textContent = '';
+    for (let i = 0; i < WASTE_TYPES.length; i += 1) {
+      const type = WASTE_TYPES[i];
+      const spec = WASTE_CATALOG[type];
+      const count = gameState.collectedByType[type] || 0;
+
+      const li = document.createElement('li');
+      li.className = 'breakdown-chip';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = spec.label;
+
+      const countSpan = document.createElement('span');
+      countSpan.className = 'breakdown-count';
+      countSpan.textContent = String(count);
+
+      li.appendChild(nameSpan);
+      li.appendChild(countSpan);
+      wasteBreakdownList.appendChild(li);
+    }
+  }
+
+  if (gameOverScreen) {
+    gameOverScreen.classList.remove('is-hidden');
+  }
+}
+
+/**
  * Advances the countdown timer and ends the game when time reaches zero.
  */
 function updateTimer(dt) {
@@ -889,6 +957,9 @@ function updateTimer(dt) {
     skimmerBoat.vx = 0;
     skimmerBoat.vy = 0;
     pressedKeys.clear();
+    updateTimerDisplay();
+    showGameOverScreen();
+    return;
   }
 
   updateTimerDisplay();
@@ -1774,38 +1845,6 @@ function drawObstacles(time) {
 }
 
 /**
- * Draws a subtle time-up status banner on the canvas when the countdown ends.
- */
-function drawTimeUpBanner() {
-  if (!gameState.isGameOver) {
-    return;
-  }
-
-  ctx.save();
-  ctx.fillStyle = 'rgba(4, 21, 36, 0.58)';
-  ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
-
-  ctx.fillStyle = 'rgba(9, 39, 62, 0.92)';
-  ctx.strokeStyle = 'rgba(92, 225, 230, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(GAME_WIDTH / 2 - 170, GAME_HEIGHT / 2 - 58, 340, 116, 14);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#c7f5ff';
-  ctx.font = '800 30px system-ui, -apple-system, sans-serif';
-  ctx.fillText("Time's Up!", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 14);
-
-  ctx.fillStyle = '#ffe885';
-  ctx.font = '700 18px system-ui, -apple-system, sans-serif';
-  ctx.fillText(`Final Score: ${gameState.score}`, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 24);
-  ctx.restore();
-}
-
-/**
  * Draws all layers of the river environment in back-to-front order.
  */
 function renderEnvironment() {
@@ -1825,7 +1864,6 @@ function renderEnvironment() {
   drawWasteItems(environment.time);
   drawSkimmerBoat(environment.time);
   drawCollectionEffects();
-  drawTimeUpBanner();
   ctx.restore();
 }
 
@@ -2039,7 +2077,7 @@ function resetRoundState() {
 }
 
 /**
- * Starts active gameplay only when invoked from the Start Game button.
+ * Starts active gameplay only when invoked from the Start Game or Play Again button.
  */
 function startGame() {
   resetRoundState();
@@ -2048,22 +2086,33 @@ function startGame() {
   if (startScreen) {
     startScreen.classList.add('is-hidden');
   }
+  if (gameOverScreen) {
+    gameOverScreen.classList.add('is-hidden');
+  }
   if (startGameBtn) {
     startGameBtn.blur();
+  }
+  if (playAgainBtn) {
+    playAgainBtn.blur();
   }
 }
 
 let startButtonBound = false;
 
 /**
- * Wires up the Start Game button listener once.
+ * Wires up the Start Game and Play Again button listeners once.
  */
 function setupStartScreen() {
-  if (startButtonBound || !startGameBtn) {
+  if (startButtonBound) {
     return;
   }
   startButtonBound = true;
-  startGameBtn.addEventListener('click', startGame);
+  if (startGameBtn) {
+    startGameBtn.addEventListener('click', startGame);
+  }
+  if (playAgainBtn) {
+    playAgainBtn.addEventListener('click', startGame);
+  }
 }
 
 /**
@@ -2117,6 +2166,9 @@ function initCanvas() {
   gameState.hasStarted = false;
   if (startScreen) {
     startScreen.classList.remove('is-hidden');
+  }
+  if (gameOverScreen) {
+    gameOverScreen.classList.add('is-hidden');
   }
 
   setupEnvironment();
