@@ -42,6 +42,13 @@ const ALL_CONTROL_KEYS = new Set([
   ...DIRECTION_KEYS.right,
 ]);
 
+const wasteState = {
+  items: [],
+  initialCount: 15,
+};
+
+const WASTE_TYPES = ['bottle', 'bag', 'can', 'cup', 'carton'];
+
 const environment = {
   time: 0,
   lastTimestamp: 0,
@@ -652,6 +659,324 @@ function drawSkimmerBoat(time) {
 }
 
 /**
+ * Picks a safe y-coordinate inside the river channel at x.
+ */
+function getRandomRiverY(x, margin) {
+  const minY = getBankY(x, true) + margin;
+  const maxY = getBankY(x, false) - margin;
+  return minY + Math.random() * Math.max(20, maxY - minY);
+}
+
+/**
+ * Creates a floating waste item positioned inside the river channel.
+ */
+function createWasteItem(xPosition) {
+  const type = WASTE_TYPES[Math.floor(Math.random() * WASTE_TYPES.length)];
+  const x = typeof xPosition === 'number' ? xPosition : 40 + Math.random() * (GAME_WIDTH - 80);
+  const y = getRandomRiverY(x, 30);
+
+  return {
+    type,
+    x,
+    y,
+    radius: type === 'bag' ? 18 : 15,
+    variant: Math.floor(Math.random() * 3),
+    rotation: (Math.random() - 0.5) * Math.PI * 1.4,
+    spinSpeed: (Math.random() - 0.5) * 0.35,
+    driftSpeed: 16 + Math.random() * 18,
+    bobPhase: Math.random() * Math.PI * 2,
+    bobAmp: 1.6 + Math.random() * 1.4,
+  };
+}
+
+/**
+ * Generates an initial set of non-overlapping floating waste objects across the river.
+ */
+function setupWasteItems() {
+  wasteState.items = [];
+  const minSpacing = 48;
+
+  for (let i = 0; i < wasteState.initialCount; i += 1) {
+    let candidate = createWasteItem();
+
+    for (let attempt = 0; attempt < 15; attempt += 1) {
+      const overlapsBoat = Math.hypot(candidate.x - skimmerBoat.x, candidate.y - skimmerBoat.y) < 95;
+      const overlapsOther = wasteState.items.some(
+        (other) => Math.hypot(candidate.x - other.x, candidate.y - other.y) < minSpacing
+      );
+
+      if (!overlapsBoat && !overlapsOther) {
+        break;
+      }
+      candidate = createWasteItem();
+    }
+
+    wasteState.items.push(candidate);
+  }
+}
+
+/**
+ * Updates floating waste drift, gentle rotation, and upstream wrap-around.
+ */
+function updateWasteItems(dt) {
+  for (let i = 0; i < wasteState.items.length; i += 1) {
+    const item = wasteState.items[i];
+    item.x += item.driftSpeed * dt;
+    item.rotation += item.spinSpeed * dt;
+
+    // Keep items gently bounded between the curved riverbanks
+    const minY = getBankY(item.x, true) + 28;
+    const maxY = getBankY(item.x, false) - 28;
+    if (item.y < minY) {
+      item.y = minY;
+    } else if (item.y > maxY) {
+      item.y = maxY;
+    }
+
+    if (item.x > GAME_WIDTH + 34) {
+      const recycled = createWasteItem(-30);
+      item.type = recycled.type;
+      item.x = recycled.x;
+      item.y = recycled.y;
+      item.radius = recycled.radius;
+      item.variant = recycled.variant;
+      item.rotation = recycled.rotation;
+      item.spinSpeed = recycled.spinSpeed;
+      item.driftSpeed = recycled.driftSpeed;
+    }
+  }
+}
+
+/**
+ * Draws a subtle submerged shadow and water ripple ring beneath a floating item.
+ */
+function drawWasteWaterContact(item, time, bobY) {
+  const ripplePulse = (time * 0.65 + item.bobPhase * 0.2) % 1;
+  const ringAlpha = (1 - ripplePulse) * 0.26;
+
+  ctx.strokeStyle = `rgba(218, 250, 255, ${ringAlpha.toFixed(3)})`;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.ellipse(
+    0,
+    1,
+    item.radius * (0.75 + ripplePulse * 0.45),
+    item.radius * (0.45 + ripplePulse * 0.3),
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(4, 22, 38, 0.26)';
+  ctx.beginPath();
+  ctx.ellipse(1, 3 - bobY * 0.3, item.radius * 0.72, item.radius * 0.42, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawPlasticBottle(variant) {
+  const labelColors = ['#2aa8e0', '#38b87c', '#ff9f43'];
+  const capColors = ['#e84a5f', '#268bd2', '#e84a5f'];
+
+  // Translucent plastic body
+  ctx.fillStyle = 'rgba(210, 245, 255, 0.86)';
+  ctx.strokeStyle = '#0e354d';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(-12, -5.5, 19, 11, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Tapered bottle neck
+  ctx.beginPath();
+  ctx.moveTo(7, -4.5);
+  ctx.lineTo(12, -2.5);
+  ctx.lineTo(12, 2.5);
+  ctx.lineTo(7, 4.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Colored wrap label
+  ctx.fillStyle = labelColors[variant % labelColors.length];
+  ctx.fillRect(-5, -5, 8, 10);
+
+  // Screw cap
+  ctx.fillStyle = capColors[variant % capColors.length];
+  ctx.strokeStyle = '#0e354d';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.roundRect(11.5, -2.6, 3.5, 5.2, 1);
+  ctx.fill();
+  ctx.stroke();
+
+  // Plastic specular highlight
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-9, -2.8);
+  ctx.lineTo(5, -2.8);
+  ctx.stroke();
+}
+
+function drawPlasticBag(variant) {
+  const stripeColors = ['#5bc0eb', '#f4a261', '#6bcb77'];
+
+  // Bag handles
+  ctx.strokeStyle = 'rgba(245, 250, 255, 0.9)';
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-9, -4);
+  ctx.quadraticCurveTo(-16, -9, -12, -2);
+  ctx.moveTo(-9, 4);
+  ctx.quadraticCurveTo(-16, 9, -12, 2);
+  ctx.stroke();
+
+  // Billowing bag body
+  ctx.fillStyle = 'rgba(244, 249, 255, 0.86)';
+  ctx.strokeStyle = '#335870';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(-10, -7);
+  ctx.quadraticCurveTo(0, -12, 11, -7);
+  ctx.quadraticCurveTo(15, 0, 10, 8);
+  ctx.quadraticCurveTo(0, 11, -10, 6);
+  ctx.quadraticCurveTo(-13, 0, -10, -7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Printed stripe and wrinkle crease
+  ctx.strokeStyle = stripeColors[variant % stripeColors.length];
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-5, -3);
+  ctx.quadraticCurveTo(2, -1, 8, -3.5);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(130, 170, 195, 0.6)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-4, 3);
+  ctx.quadraticCurveTo(3, 5, 7, 2);
+  ctx.stroke();
+}
+
+function drawSodaCan(variant) {
+  const canColors = ['#e63946', '#2ec4b6', '#ff9f1c'];
+
+  // Metallic cylinder body
+  ctx.fillStyle = canColors[variant % canColors.length];
+  ctx.strokeStyle = '#0e354d';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(-9, -6, 18, 12, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Silver top and bottom rims
+  ctx.fillStyle = '#dfe7ed';
+  ctx.fillRect(-9.5, -5.5, 2.5, 11);
+  ctx.fillRect(7, -5.5, 2.5, 11);
+
+  // Diagonal white stripe and specular sheen
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+  ctx.fillRect(-4, -4, 8, 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.fillRect(-5, 1.5, 10, 2);
+}
+
+function drawTakeoutCup(variant) {
+  const sleeveColors = ['#c97b42', '#e05a47', '#3d9970'];
+
+  // Tapered cup body
+  ctx.fillStyle = '#f6ebd8';
+  ctx.strokeStyle = '#0e354d';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(-9, -5);
+  ctx.lineTo(7, -7);
+  ctx.lineTo(7, 7);
+  ctx.lineTo(-9, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cardboard sleeve
+  ctx.fillStyle = sleeveColors[variant % sleeveColors.length];
+  ctx.fillRect(-4, -5.6, 6, 11.2);
+
+  // Plastic lid + straw
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#0e354d';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(6.5, -8, 3.5, 16, 1.5);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = '#ff6b6b';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(10, -2);
+  ctx.lineTo(15, -6);
+  ctx.stroke();
+}
+
+function drawCartonBox(variant) {
+  const cartonColors = ['#ffd166', '#90dbf4', '#d9b07e'];
+
+  // Floating carton / crushed box
+  ctx.fillStyle = cartonColors[variant % cartonColors.length];
+  ctx.strokeStyle = '#0e354d';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect(-11, -7.5, 20, 15, 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Gable fold / seam line
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+  ctx.fillRect(-10, -6.5, 18, 4);
+
+  ctx.strokeStyle = '#0e354d';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(5, -7.5);
+  ctx.lineTo(5, 7.5);
+  ctx.stroke();
+}
+
+const WASTE_DRAWERS = {
+  bottle: drawPlasticBottle,
+  bag: drawPlasticBag,
+  can: drawSodaCan,
+  cup: drawTakeoutCup,
+  carton: drawCartonBox,
+};
+
+/**
+ * Renders all floating waste items in the river with gentle bobbing and water ripples.
+ */
+function drawWasteItems(time) {
+  for (let i = 0; i < wasteState.items.length; i += 1) {
+    const item = wasteState.items[i];
+    const bobY = Math.sin(time * 2.3 + item.bobPhase) * item.bobAmp;
+    const tilt = Math.sin(time * 1.7 + item.bobPhase) * 0.08;
+    const drawer = WASTE_DRAWERS[item.type] || drawPlasticBottle;
+
+    ctx.save();
+    ctx.translate(item.x, item.y + bobY);
+    drawWasteWaterContact(item, time, bobY);
+    ctx.rotate(item.rotation + tilt);
+    drawer(item.variant);
+    ctx.restore();
+  }
+}
+
+/**
  * Draws all layers of the river environment in back-to-front order.
  */
 function renderEnvironment() {
@@ -659,6 +984,7 @@ function renderEnvironment() {
   drawWavePatterns(environment.time);
   drawCurrentDetails(environment.time);
   drawRiverBanks(environment.time);
+  drawWasteItems(environment.time);
   drawSkimmerBoat(environment.time);
 }
 
@@ -829,6 +1155,7 @@ function gameLoop(timestamp) {
   environment.lastTimestamp = timestamp;
 
   updateEnvironment(dt);
+  updateWasteItems(dt);
   updateSkimmerBoat(dt);
   renderEnvironment();
 
@@ -860,6 +1187,7 @@ function initCanvas() {
   }
 
   setupEnvironment();
+  setupWasteItems();
   setupControls();
   renderEnvironment();
   environment.lastTimestamp = 0;
