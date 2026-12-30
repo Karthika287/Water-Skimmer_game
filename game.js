@@ -395,18 +395,33 @@ function updateEnvironment(dt) {
 }
 
 /**
- * Draws the subtle wake ripples and water shadow around the skimmer boat.
+ * Draws the subtle wake ripples, hull contact ring, thruster bubbles, and water shadow.
  */
-function drawBoatWake(time) {
-  const speed = Math.hypot(skimmerBoat.vx, skimmerBoat.vy);
-  const speedRatio = Math.min(speed / skimmerBoat.maxSpeed, 1);
+function drawBoatWake(time, bobY, speedRatio) {
   const pulse = Math.sin(time * (4.5 + speedRatio * 4)) * (2.2 + speedRatio * 1.5);
   const wakeReach = speedRatio * 16;
+  const rippleCycle = (time * 0.85) % 1;
 
-  // Soft water shadow beneath the hull
-  ctx.fillStyle = 'rgba(4, 22, 38, 0.36)';
+  // Expanding hull contact ripple synced with water buoyancy
+  const contactAlpha = (1 - rippleCycle) * (0.24 + speedRatio * 0.14);
+  ctx.strokeStyle = `rgba(218, 250, 255, ${contactAlpha.toFixed(3)})`;
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.ellipse(2, 5, 48, 24, 0, 0, Math.PI * 2);
+  ctx.ellipse(
+    4,
+    0,
+    46 + rippleCycle * 12,
+    22 + rippleCycle * 8,
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.stroke();
+
+  // Soft water shadow beneath the hull (shifts subtly with vertical float height)
+  ctx.fillStyle = 'rgba(4, 22, 38, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(2, 5 - bobY * 0.35, 48, 24, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Gentle V-shaped bow wake lines
@@ -426,7 +441,7 @@ function drawBoatWake(time) {
     ctx.stroke();
   }
 
-  // Subtle stern foam trail behind the twin thrusters
+  // Subtle stern foam trail and tiny trailing bubbles behind the twin thrusters
   ctx.strokeStyle = `rgba(224, 251, 255, ${(0.25 + speedRatio * 0.35).toFixed(2)})`;
   ctx.lineWidth = 2.5 + speedRatio * 0.8;
   for (let side = -1; side <= 1; side += 2) {
@@ -434,19 +449,32 @@ function drawBoatWake(time) {
     ctx.moveTo(-44, side * 10);
     ctx.lineTo(-62 - wakeReach * 1.2 - pulse * 1.4, side * (11 + pulse * 0.2));
     ctx.stroke();
+
+    for (let b = 0; b < 3; b += 1) {
+      const bubblePhase = (time * (1.8 + speedRatio * 1.4) + b * 0.33 + (side > 0 ? 0.15 : 0)) % 1;
+      const bx = -48 - bubblePhase * (22 + wakeReach);
+      const by = side * (10 + Math.sin(bubblePhase * Math.PI * 2) * 2.2);
+      const br = (1 - bubblePhase * 0.55) * (1.6 + speedRatio * 0.9);
+      ctx.fillStyle = `rgba(224, 251, 255, ${((1 - bubblePhase) * (0.35 + speedRatio * 0.3)).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
 /**
  * Draws the front skimmer collection arms, intake scoop, and net basket.
  */
-function drawCollectionMechanism() {
+function drawCollectionMechanism(time, speedRatio) {
+  const netFlex = Math.sin(time * (4.2 + speedRatio * 3.5)) * (1 + speedRatio * 1.2);
+
   // Translucent collection net pouch spanning between the front arms
   ctx.fillStyle = 'rgba(92, 225, 230, 0.24)';
   ctx.beginPath();
   ctx.moveTo(28, -16);
   ctx.lineTo(54, -22);
-  ctx.quadraticCurveTo(60, 0, 54, 22);
+  ctx.quadraticCurveTo(60 + netFlex, 0, 54, 22);
   ctx.lineTo(28, 16);
   ctx.closePath();
   ctx.fill();
@@ -457,7 +485,7 @@ function drawCollectionMechanism() {
   ctx.beginPath();
   for (let y = -12; y <= 12; y += 6) {
     ctx.moveTo(31, y);
-    ctx.lineTo(55, y * 1.15);
+    ctx.lineTo(55 + netFlex * 0.4, y * 1.15);
   }
   for (let x = 36; x <= 50; x += 7) {
     ctx.moveTo(x, -17);
@@ -471,7 +499,7 @@ function drawCollectionMechanism() {
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(54, -22);
-  ctx.quadraticCurveTo(60, 0, 54, 22);
+  ctx.quadraticCurveTo(60 + netFlex * 0.5, 0, 54, 22);
   ctx.stroke();
 
   // Twin articulated metallic skimmer arms extending from the bow
@@ -500,7 +528,7 @@ function drawCollectionMechanism() {
 /**
  * Draws the main Water Skimmer boat hull, collection hopper, cabin, and thrusters.
  */
-function drawBoatHull() {
+function drawBoatHull(time) {
   // Twin rear propulsion thrusters
   for (let side = -1; side <= 1; side += 2) {
     ctx.fillStyle = '#2d485c';
@@ -581,13 +609,14 @@ function drawBoatHull() {
   ctx.roundRect(-9, -8.5, 5, 17, 2);
   ctx.fill();
 
-  // White cabin roof panel and amber status beacon
+  // White cabin roof panel and softly pulsing amber status beacon
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.roundRect(-21, -7.5, 11, 15, 3);
   ctx.fill();
 
-  ctx.fillStyle = '#ffbe3d';
+  const beaconGlow = 0.72 + 0.28 * Math.sin(time * 3.5);
+  ctx.fillStyle = `rgba(255, 190, 61, ${beaconGlow.toFixed(3)})`;
   ctx.strokeStyle = '#0b253a';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -597,19 +626,27 @@ function drawBoatHull() {
 }
 
 /**
- * Renders the main Water Skimmer boat in the river environment.
+ * Renders the main Water Skimmer boat with subtle floating and rocking water motion.
  */
 function drawSkimmerBoat(time) {
-  const bobY = Math.sin(time * 2.4) * 2;
-  const rollAngle = Math.sin(time * 1.8) * 0.025;
+  const speed = Math.hypot(skimmerBoat.vx, skimmerBoat.vy);
+  const speedRatio = Math.min(speed / skimmerBoat.maxSpeed, 1);
+
+  // Two-harmonic buoyancy float & gentle rocking independent of player input state
+  const floatDamping = 1 - speedRatio * 0.25;
+  const bobY = (Math.sin(time * 2.4) * 2.6 + Math.cos(time * 4.1) * 0.7) * floatDamping;
+  const surgeX = Math.cos(time * 1.7) * 1.1 * floatDamping;
+  const rockAngle = Math.sin(time * 1.9) * 0.032 + Math.sin(time * 3.3) * 0.012;
+  const buoyancyScale = 1 + Math.sin(time * 2.4 + 0.5) * 0.012;
 
   ctx.save();
-  ctx.translate(skimmerBoat.x, skimmerBoat.y + bobY);
-  ctx.rotate(skimmerBoat.angle + rollAngle);
+  ctx.translate(skimmerBoat.x + surgeX, skimmerBoat.y + bobY);
+  ctx.rotate(skimmerBoat.angle + rockAngle);
+  ctx.scale(buoyancyScale, 2 - buoyancyScale);
 
-  drawBoatWake(time);
-  drawCollectionMechanism();
-  drawBoatHull();
+  drawBoatWake(time, bobY, speedRatio);
+  drawCollectionMechanism(time, speedRatio);
+  drawBoatHull(time);
 
   ctx.restore();
 }
