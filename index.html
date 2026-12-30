@@ -7,11 +7,51 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="game-container">
-    <canvas id="gameCanvas" width="960" height="540">
-      Your browser does not support the HTML5 Canvas element.
-    </canvas>
-  </main>
+  <div class="page-wrapper">
+    <header class="game-header">
+      <div class="title-block">
+        <h1 class="game-title">Water Skimmer</h1>
+        <p class="game-subtitle">Glide smoothly across the water surface</p>
+      </div>
+
+      <div class="hud" aria-label="Game status">
+        <div class="hud-card">
+          <span class="hud-label">Score</span>
+          <span id="scoreDisplay" class="hud-value">0</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">Timer</span>
+          <span id="timerDisplay" class="hud-value">00:00</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="game-area">
+      <div class="canvas-frame">
+        <canvas id="gameCanvas" width="960" height="540">
+          Your browser does not support the HTML5 Canvas element.
+        </canvas>
+      </div>
+    </main>
+
+    <section class="instructions" aria-labelledby="instructionsTitle">
+      <h2 id="instructionsTitle" class="instructions-title">How to Play</h2>
+      <ul class="instructions-list">
+        <li class="instruction-item">
+          <span class="instruction-badge">Controls</span>
+          <p>Use <kbd>Arrow Keys</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to steer across the water.</p>
+        </li>
+        <li class="instruction-item">
+          <span class="instruction-badge">Objective</span>
+          <p>Skim through calm currents, collect droplets, and avoid floating obstacles.</p>
+        </li>
+        <li class="instruction-item">
+          <span class="instruction-badge">Scoring</span>
+          <p>Maintain momentum and stay afloat as long as possible to maximize your score.</p>
+        </li>
+      </ul>
+    </section>
+  </div>
 
   <script src="game.js"></script>
 </body>
