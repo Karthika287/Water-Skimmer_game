@@ -10,6 +10,14 @@ const GAME_HEIGHT = 540;
 const TOP_BANK_BASE = 54;
 const BOTTOM_BANK_BASE = GAME_HEIGHT - 54;
 
+const skimmerBoat = {
+  x: 220,
+  y: GAME_HEIGHT / 2,
+  length: 88,
+  beam: 46,
+  angle: 0,
+};
+
 const environment = {
   time: 0,
   lastTimestamp: 0,
@@ -362,6 +370,218 @@ function updateEnvironment(dt) {
 }
 
 /**
+ * Draws the subtle wake ripples and water shadow around the skimmer boat.
+ */
+function drawBoatWake(time) {
+  const pulse = Math.sin(time * 4.5) * 2.5;
+
+  // Soft water shadow beneath the hull
+  ctx.fillStyle = 'rgba(4, 22, 38, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(2, 5, 48, 24, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Gentle V-shaped bow wake lines
+  ctx.strokeStyle = 'rgba(224, 251, 255, 0.42)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+
+  for (let side = -1; side <= 1; side += 2) {
+    ctx.beginPath();
+    ctx.moveTo(32, side * 12);
+    ctx.quadraticCurveTo(4, side * (25 + pulse * 0.4), -48 - pulse, side * (32 + pulse));
+    ctx.stroke();
+  }
+
+  // Subtle stern foam trail behind the twin thrusters
+  ctx.strokeStyle = 'rgba(224, 251, 255, 0.3)';
+  ctx.lineWidth = 2.5;
+  for (let side = -1; side <= 1; side += 2) {
+    ctx.beginPath();
+    ctx.moveTo(-44, side * 10);
+    ctx.lineTo(-62 - pulse * 1.4, side * (11 + pulse * 0.2));
+    ctx.stroke();
+  }
+}
+
+/**
+ * Draws the front skimmer collection arms, intake scoop, and net basket.
+ */
+function drawCollectionMechanism() {
+  // Translucent collection net pouch spanning between the front arms
+  ctx.fillStyle = 'rgba(92, 225, 230, 0.24)';
+  ctx.beginPath();
+  ctx.moveTo(28, -16);
+  ctx.lineTo(54, -22);
+  ctx.quadraticCurveTo(60, 0, 54, 22);
+  ctx.lineTo(28, 16);
+  ctx.closePath();
+  ctx.fill();
+
+  // Net mesh lines for a recognizable skimmer basket appearance
+  ctx.strokeStyle = 'rgba(224, 251, 255, 0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let y = -12; y <= 12; y += 6) {
+    ctx.moveTo(31, y);
+    ctx.lineTo(55, y * 1.15);
+  }
+  for (let x = 36; x <= 50; x += 7) {
+    ctx.moveTo(x, -17);
+    ctx.lineTo(x, 17);
+  }
+  ctx.stroke();
+
+  // Curved front intake bar
+  ctx.strokeStyle = '#5ce1e6';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(54, -22);
+  ctx.quadraticCurveTo(60, 0, 54, 22);
+  ctx.stroke();
+
+  // Twin articulated metallic skimmer arms extending from the bow
+  ctx.strokeStyle = '#d8e9f2';
+  ctx.lineWidth = 4;
+  for (let side = -1; side <= 1; side += 2) {
+    ctx.beginPath();
+    ctx.moveTo(24, side * 15);
+    ctx.lineTo(54, side * 22);
+    ctx.stroke();
+
+    // High-visibility joint/bumper caps
+    ctx.fillStyle = '#ff9f43';
+    ctx.strokeStyle = '#0b253a';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(54, side * 22, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#d8e9f2';
+    ctx.lineWidth = 4;
+  }
+}
+
+/**
+ * Draws the main Water Skimmer boat hull, collection hopper, cabin, and thrusters.
+ */
+function drawBoatHull() {
+  // Twin rear propulsion thrusters
+  for (let side = -1; side <= 1; side += 2) {
+    ctx.fillStyle = '#2d485c';
+    ctx.strokeStyle = '#0b253a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-45, side * 10 - 4.5, 11, 9, 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#9ec0d4';
+    ctx.fillRect(-47, side * 10 - 2.5, 3, 5);
+  }
+
+  // Outer boat hull in high-contrast safety orange/coral
+  ctx.fillStyle = '#f26419';
+  ctx.strokeStyle = '#0b253a';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(34, 0);
+  ctx.quadraticCurveTo(32, -19, 10, -21);
+  ctx.lineTo(-34, -19);
+  ctx.quadraticCurveTo(-40, -19, -40, -13);
+  ctx.lineTo(-40, 13);
+  ctx.quadraticCurveTo(-40, 19, -34, 19);
+  ctx.lineTo(10, 21);
+  ctx.quadraticCurveTo(32, 19, 34, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cream-white inner deck trim
+  ctx.fillStyle = '#eff8fc';
+  ctx.strokeStyle = '#c2dce8';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(26, 0);
+  ctx.quadraticCurveTo(24, -14, 7, -15.5);
+  ctx.lineTo(-32, -14);
+  ctx.lineTo(-32, 14);
+  ctx.lineTo(7, 15.5);
+  ctx.quadraticCurveTo(24, 14, 26, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Mid-forward collection hopper bay on deck
+  ctx.fillStyle = '#154d6e';
+  ctx.strokeStyle = '#409dc2';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(4, -10.5, 17, 21, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hopper grate bars
+  ctx.strokeStyle = 'rgba(199, 245, 255, 0.5)';
+  ctx.lineWidth = 1.2;
+  for (let y = -6; y <= 6; y += 6) {
+    ctx.beginPath();
+    ctx.moveTo(6, y);
+    ctx.lineTo(19, y);
+    ctx.stroke();
+  }
+
+  // Operator cabin / helm canopy
+  ctx.fillStyle = '#12364f';
+  ctx.strokeStyle = '#0b253a';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(-24, -11, 22, 22, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cabin windshield highlight
+  ctx.fillStyle = '#7de2f2';
+  ctx.beginPath();
+  ctx.roundRect(-9, -8.5, 5, 17, 2);
+  ctx.fill();
+
+  // White cabin roof panel and amber status beacon
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(-21, -7.5, 11, 15, 3);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffbe3d';
+  ctx.strokeStyle = '#0b253a';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(-15.5, 0, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+
+/**
+ * Renders the main Water Skimmer boat in the river environment.
+ */
+function drawSkimmerBoat(time) {
+  const bobY = Math.sin(time * 2.4) * 2;
+  const rollAngle = Math.sin(time * 1.8) * 0.025;
+
+  ctx.save();
+  ctx.translate(skimmerBoat.x, skimmerBoat.y + bobY);
+  ctx.rotate(skimmerBoat.angle + rollAngle);
+
+  drawBoatWake(time);
+  drawCollectionMechanism();
+  drawBoatHull();
+
+  ctx.restore();
+}
+
+/**
  * Draws all layers of the river environment in back-to-front order.
  */
 function renderEnvironment() {
@@ -369,6 +589,7 @@ function renderEnvironment() {
   drawWavePatterns(environment.time);
   drawCurrentDetails(environment.time);
   drawRiverBanks(environment.time);
+  drawSkimmerBoat(environment.time);
 }
 
 /**
