@@ -29,13 +29,13 @@ const skimmerBoat = {
   vx: 0,
   vy: 0,
   maxSpeed: 300,
-  accelRate: 11,
-  dragRate: 6.5,
+  accelRate: 12.5,
+  dragRate: 7.5,
   length: 88,
   beam: 46,
   marginLeft: 56,
   marginRight: 68,
-  marginBank: 34,
+  marginBank: 38,
   angle: 0,
   collectFlash: 0,
   hitCooldown: 0,
@@ -129,6 +129,7 @@ const environment = {
   lastTimestamp: 0,
   rafId: null,
   waterGradient: null,
+  shimmerGradient: null,
   topGrassGradient: null,
   bottomGrassGradient: null,
   currentStreaks: [],
@@ -172,6 +173,12 @@ function setupEnvironment() {
   waterGradient.addColorStop(0.86, '#1b6b91');
   waterGradient.addColorStop(1, '#2882a3');
   environment.waterGradient = waterGradient;
+
+  const shimmerGradient = ctx.createLinearGradient(0, GAME_HEIGHT * 0.24, 0, GAME_HEIGHT * 0.76);
+  shimmerGradient.addColorStop(0, 'rgba(130, 224, 245, 0)');
+  shimmerGradient.addColorStop(0.5, 'rgba(148, 232, 250, 0.085)');
+  shimmerGradient.addColorStop(1, 'rgba(130, 224, 245, 0)');
+  environment.shimmerGradient = shimmerGradient;
 
   const topGrass = ctx.createLinearGradient(0, 0, 0, TOP_BANK_BASE + 16);
   topGrass.addColorStop(0, '#1e4631');
@@ -261,22 +268,23 @@ function drawRiverWater() {
   ctx.fillStyle = environment.waterGradient;
   ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
-  // Subtle brighter shimmer down the center current
-  ctx.fillStyle = 'rgba(130, 224, 245, 0.055)';
-  ctx.fillRect(0, GAME_HEIGHT * 0.36, GAME_WIDTH, GAME_HEIGHT * 0.28);
+  // Smooth sunlit shimmer blended softly across the center channel
+  ctx.fillStyle = environment.shimmerGradient;
+  ctx.fillRect(0, GAME_HEIGHT * 0.24, GAME_WIDTH, GAME_HEIGHT * 0.52);
 }
 
 /**
  * Renders subtle sine-wave bands drifting across the river surface.
  */
 function drawWavePatterns(time) {
-  const step = 40;
+  const step = 28;
+  const flowBoost = 1 + (gameState.wasteSpeedMultiplier - 1) * 0.35;
   ctx.lineCap = 'round';
 
   for (let i = 0; i < environment.waveBands.length; i += 1) {
     const band = environment.waveBands[i];
     const baseY = GAME_HEIGHT * band.yRatio;
-    const phaseShift = time * band.speed * band.wavelength;
+    const phaseShift = time * band.speed * flowBoost * band.wavelength;
 
     ctx.strokeStyle = `rgba(199, 245, 255, ${band.alpha})`;
     ctx.lineWidth = band.width;
@@ -363,12 +371,13 @@ function drawRiverBanks(time) {
   traceBankPath(false, -5);
   ctx.fill();
 
-  // Soft water-edge highlight line
-  ctx.strokeStyle = 'rgba(218, 250, 255, 0.32)';
+  // Soft water-edge highlight line gently lapping along both shores
+  const shoreLap = Math.sin(time * 2.1) * 1.4;
+  ctx.strokeStyle = 'rgba(218, 250, 255, 0.36)';
   ctx.lineWidth = 2;
   for (let side = 0; side < 2; side += 1) {
     const isTop = side === 0;
-    const offset = isTop ? 6 : -6;
+    const offset = (isTop ? 6 : -6) + (isTop ? shoreLap : -shoreLap);
     ctx.beginPath();
     for (let x = 0; x <= GAME_WIDTH; x += 24) {
       const y = getBankY(x, isTop) + offset;
@@ -659,10 +668,11 @@ function drawBoatHull(time) {
   ctx.fill();
   ctx.stroke();
 
-  // Mid-forward collection hopper bay on deck
-  ctx.fillStyle = '#154d6e';
-  ctx.strokeStyle = '#409dc2';
-  ctx.lineWidth = 1.5;
+  // Mid-forward collection hopper bay on deck (brightens briefly on collection)
+  const flash = skimmerBoat.collectFlash;
+  ctx.fillStyle = flash > 0.05 ? '#1f6e94' : '#154d6e';
+  ctx.strokeStyle = flash > 0.05 ? '#7feef5' : '#409dc2';
+  ctx.lineWidth = 1.5 + flash * 0.8;
   ctx.beginPath();
   ctx.roundRect(4, -10.5, 17, 21, 3);
   ctx.fill();
@@ -926,6 +936,10 @@ function showGameOverScreen() {
       const li = document.createElement('li');
       li.className = 'breakdown-chip';
 
+      const dotSpan = document.createElement('span');
+      dotSpan.className = 'breakdown-dot';
+      dotSpan.style.backgroundColor = spec.color;
+
       const nameSpan = document.createElement('span');
       nameSpan.textContent = spec.label;
 
@@ -933,6 +947,7 @@ function showGameOverScreen() {
       countSpan.className = 'breakdown-count';
       countSpan.textContent = String(count);
 
+      li.appendChild(dotSpan);
       li.appendChild(nameSpan);
       li.appendChild(countSpan);
       wasteBreakdownList.appendChild(li);
@@ -1435,7 +1450,7 @@ function circleHitsLocalBox(localX, localY, radius, minX, maxX, minY, maxY) {
 }
 
 /**
- * Awards points for a collected waste item and triggers UI/canvas feedback.
+ * Awards points for a collected waste item and triggers UI/canvas splash feedback.
  */
 function awardPointsForWaste(item) {
   const spec = getWasteSpec(item.type);
@@ -1446,14 +1461,25 @@ function awardPointsForWaste(item) {
   updateScoreDisplay(spec.points);
 
   skimmerBoat.collectFlash = 1;
+  const particles = [];
+  for (let i = 0; i < 7; i += 1) {
+    const angle = (Math.PI * 2 * i) / 7 + (Math.random() - 0.5) * 0.35;
+    particles.push({
+      angle,
+      speed: 28 + Math.random() * 26,
+      size: 2 + Math.random() * 1.8,
+    });
+  }
+
   gameState.collectionEffects.push({
     kind: 'collect',
     x: item.x,
     y: item.y,
     text: `+${spec.points} ${spec.label}`,
     color: spec.color,
+    particles,
     age: 0,
-    duration: 0.75,
+    duration: 0.78,
   });
 }
 
@@ -1596,31 +1622,57 @@ function updateCollectionEffects(dt) {
 }
 
 /**
- * Renders splash/impact rings and floating score popups.
+ * Renders splash rings, droplet bursts, and floating score popups.
  */
 function drawCollectionEffects() {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+  ctx.font = '800 13px system-ui, -apple-system, sans-serif';
 
   for (let i = 0; i < gameState.collectionEffects.length; i += 1) {
     const effect = gameState.collectionEffects[i];
     const progress = effect.age / effect.duration;
-    const alpha = 1 - progress;
+    const alpha = Math.max(0, 1 - progress);
     const isHit = effect.kind === 'hit';
 
+    // Outer water/impact ring
     ctx.strokeStyle = isHit
       ? `rgba(255, 107, 107, ${(alpha * 0.9).toFixed(3)})`
-      : `rgba(184, 251, 255, ${(alpha * 0.8).toFixed(3)})`;
+      : `rgba(184, 251, 255, ${(alpha * 0.85).toFixed(3)})`;
     ctx.lineWidth = isHit ? 2.6 : 2;
     ctx.beginPath();
     ctx.arc(effect.x, effect.y, (isHit ? 14 : 10) + progress * 24, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.globalAlpha = Math.max(0, alpha);
+    if (!isHit) {
+      // Secondary inner ripple and radial splash droplets on collection
+      ctx.strokeStyle = `rgba(127, 227, 255, ${(alpha * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(effect.x, effect.y, 4 + progress * 15, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (effect.particles) {
+        ctx.fillStyle = `rgba(224, 252, 255, ${(alpha * 0.9).toFixed(3)})`;
+        for (let p = 0; p < effect.particles.length; p += 1) {
+          const drop = effect.particles[p];
+          const dist = drop.speed * effect.age;
+          const px = effect.x + Math.cos(drop.angle) * dist;
+          const py = effect.y + Math.sin(drop.angle) * dist;
+          ctx.beginPath();
+          ctx.arc(px, py, drop.size * (1 - progress * 0.45), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    const labelY = effect.y - 12 - progress * 24;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(4, 21, 36, 0.72)';
+    ctx.fillText(effect.text, effect.x + 1, labelY + 1.5);
     ctx.fillStyle = effect.color || '#ffe885';
-    ctx.fillText(effect.text, effect.x, effect.y - 12 - progress * 22);
+    ctx.fillText(effect.text, effect.x, labelY);
     ctx.globalAlpha = 1;
   }
 
