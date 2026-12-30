@@ -668,22 +668,33 @@ function getRandomRiverY(x, margin) {
 }
 
 /**
- * Creates a floating waste item positioned inside the river channel.
+ * Creates a floating waste item positioned inside the river channel with varied drift.
  */
 function createWasteItem(xPosition) {
   const type = WASTE_TYPES[Math.floor(Math.random() * WASTE_TYPES.length)];
-  const x = typeof xPosition === 'number' ? xPosition : 40 + Math.random() * (GAME_WIDTH - 80);
-  const y = getRandomRiverY(x, 30);
+  const radius = type === 'bag' ? 18 : 15;
+  const edgeMargin = radius + 12;
+  const x = typeof xPosition === 'number'
+    ? xPosition
+    : edgeMargin + Math.random() * (GAME_WIDTH - edgeMargin * 2);
+  const y = getRandomRiverY(x, radius + 14);
+
+  const speed = 18 + Math.random() * 20;
+  const driftAngle = Math.random() * Math.PI * 2;
 
   return {
     type,
     x,
     y,
-    radius: type === 'bag' ? 18 : 15,
+    radius,
     variant: Math.floor(Math.random() * 3),
     rotation: (Math.random() - 0.5) * Math.PI * 1.4,
-    spinSpeed: (Math.random() - 0.5) * 0.35,
-    driftSpeed: 16 + Math.random() * 18,
+    spinSpeed: (Math.random() - 0.5) * 0.4,
+    vx: Math.cos(driftAngle) * speed,
+    vy: Math.sin(driftAngle) * speed * 0.75,
+    swayFreq: 0.7 + Math.random() * 0.8,
+    swayAmp: 3 + Math.random() * 4,
+    swayPhase: Math.random() * Math.PI * 2,
     bobPhase: Math.random() * Math.PI * 2,
     bobAmp: 1.6 + Math.random() * 1.4,
   };
@@ -716,33 +727,40 @@ function setupWasteItems() {
 }
 
 /**
- * Updates floating waste drift, gentle rotation, and upstream wrap-around.
+ * Updates floating waste drift, gentle eddy sway, rotation, and playable river bounds.
  */
 function updateWasteItems(dt) {
+  const time = environment.time;
+
   for (let i = 0; i < wasteState.items.length; i += 1) {
     const item = wasteState.items[i];
-    item.x += item.driftSpeed * dt;
+    const eddySway = Math.sin(time * item.swayFreq + item.swayPhase) * item.swayAmp;
+
+    item.x += (item.vx + eddySway * 0.35) * dt;
+    item.y += (item.vy + eddySway) * dt;
     item.rotation += item.spinSpeed * dt;
 
-    // Keep items gently bounded between the curved riverbanks
-    const minY = getBankY(item.x, true) + 28;
-    const maxY = getBankY(item.x, false) - 28;
-    if (item.y < minY) {
-      item.y = minY;
-    } else if (item.y > maxY) {
-      item.y = maxY;
+    // Keep items smoothly inside the horizontal canvas boundaries
+    const minX = item.radius + 10;
+    const maxX = GAME_WIDTH - item.radius - 10;
+    if (item.x <= minX) {
+      item.x = minX;
+      item.vx = Math.abs(item.vx);
+    } else if (item.x >= maxX) {
+      item.x = maxX;
+      item.vx = -Math.abs(item.vx);
     }
 
-    if (item.x > GAME_WIDTH + 34) {
-      const recycled = createWasteItem(-30);
-      item.type = recycled.type;
-      item.x = recycled.x;
-      item.y = recycled.y;
-      item.radius = recycled.radius;
-      item.variant = recycled.variant;
-      item.rotation = recycled.rotation;
-      item.spinSpeed = recycled.spinSpeed;
-      item.driftSpeed = recycled.driftSpeed;
+    // Keep items smoothly inside the curved top and bottom riverbanks
+    const bankMargin = item.radius + 14;
+    const minY = getBankY(item.x, true) + bankMargin;
+    const maxY = getBankY(item.x, false) - bankMargin;
+    if (item.y <= minY) {
+      item.y = minY;
+      item.vy = Math.abs(item.vy);
+    } else if (item.y >= maxY) {
+      item.y = maxY;
+      item.vy = -Math.abs(item.vy);
     }
   }
 }
