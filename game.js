@@ -24,6 +24,20 @@ const skimmerBoat = {
   marginRight: 68,
   marginBank: 34,
   angle: 0,
+  collectFlash: 0,
+};
+
+const gameState = {
+  score: 0,
+  collectionEffects: [],
+};
+
+const WASTE_POINTS = {
+  bottle: 15,
+  bag: 20,
+  can: 10,
+  cup: 10,
+  carton: 15,
 };
 
 const pressedKeys = new Set();
@@ -475,9 +489,10 @@ function drawBoatWake(time, bobY, speedRatio) {
  */
 function drawCollectionMechanism(time, speedRatio) {
   const netFlex = Math.sin(time * (4.2 + speedRatio * 3.5)) * (1 + speedRatio * 1.2);
+  const flash = skimmerBoat.collectFlash;
 
   // Translucent collection net pouch spanning between the front arms
-  ctx.fillStyle = 'rgba(92, 225, 230, 0.24)';
+  ctx.fillStyle = `rgba(92, 225, 230, ${(0.24 + flash * 0.32).toFixed(3)})`;
   ctx.beginPath();
   ctx.moveTo(28, -16);
   ctx.lineTo(54, -22);
@@ -501,8 +516,8 @@ function drawCollectionMechanism(time, speedRatio) {
   ctx.stroke();
 
   // Curved front intake bar
-  ctx.strokeStyle = '#5ce1e6';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = flash > 0.1 ? '#b8fbff' : '#5ce1e6';
+  ctx.lineWidth = 3 + flash * 1.2;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(54, -22);
@@ -995,6 +1010,109 @@ function drawWasteItems(time) {
 }
 
 /**
+ * Updates the score element in the HUD.
+ */
+function updateScoreDisplay() {
+  if (scoreDisplay) {
+    scoreDisplay.textContent = String(gameState.score);
+  }
+}
+
+/**
+ * Checks if a floating waste item touches the boat's front skimmer collection area.
+ */
+function isInCollectionArea(item) {
+  const dx = item.x - skimmerBoat.x;
+  const dy = item.y - skimmerBoat.y;
+  const cosA = Math.cos(-skimmerBoat.angle);
+  const sinA = Math.sin(-skimmerBoat.angle);
+
+  // Transform waste center into boat-local coordinates
+  const localX = dx * cosA - dy * sinA;
+  const localY = dx * sinA + dy * cosA;
+
+  // Front skimmer net/scoop region spans local x: [26, 58], y: [-21, 21]
+  const closestX = Math.max(26, Math.min(58, localX));
+  const closestY = Math.max(-21, Math.min(21, localY));
+  const distX = localX - closestX;
+  const distY = localY - closestY;
+  const hitRadius = item.radius * 0.95;
+
+  return distX * distX + distY * distY <= hitRadius * hitRadius;
+}
+
+/**
+ * Detects waste contacts with the skimmer scoop, removes collected items, and adds score.
+ */
+function checkWasteCollections() {
+  for (let i = wasteState.items.length - 1; i >= 0; i -= 1) {
+    const item = wasteState.items[i];
+    if (!isInCollectionArea(item)) {
+      continue;
+    }
+
+    const points = WASTE_POINTS[item.type] || 10;
+    gameState.score += points;
+    updateScoreDisplay();
+
+    skimmerBoat.collectFlash = 1;
+    gameState.collectionEffects.push({
+      x: item.x,
+      y: item.y,
+      points,
+      age: 0,
+      duration: 0.65,
+    });
+
+    wasteState.items.splice(i, 1);
+  }
+}
+
+/**
+ * Updates short-lived splash/score popups and net highlight decay.
+ */
+function updateCollectionEffects(dt) {
+  if (skimmerBoat.collectFlash > 0) {
+    skimmerBoat.collectFlash = Math.max(0, skimmerBoat.collectFlash - dt * 4);
+  }
+
+  for (let i = gameState.collectionEffects.length - 1; i >= 0; i -= 1) {
+    const effect = gameState.collectionEffects[i];
+    effect.age += dt;
+    if (effect.age >= effect.duration) {
+      gameState.collectionEffects.splice(i, 1);
+    }
+  }
+}
+
+/**
+ * Renders splash rings and floating score popups for recently collected waste.
+ */
+function drawCollectionEffects() {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 14px system-ui, -apple-system, sans-serif';
+
+  for (let i = 0; i < gameState.collectionEffects.length; i += 1) {
+    const effect = gameState.collectionEffects[i];
+    const progress = effect.age / effect.duration;
+    const alpha = 1 - progress;
+
+    ctx.strokeStyle = `rgba(184, 251, 255, ${(alpha * 0.8).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(effect.x, effect.y, 10 + progress * 22, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255, 232, 133, ${alpha.toFixed(3)})`;
+    ctx.fillText(`+${effect.points}`, effect.x, effect.y - 10 - progress * 20);
+  }
+
+  ctx.restore();
+}
+
+/**
  * Draws all layers of the river environment in back-to-front order.
  */
 function renderEnvironment() {
@@ -1004,6 +1122,7 @@ function renderEnvironment() {
   drawRiverBanks(environment.time);
   drawWasteItems(environment.time);
   drawSkimmerBoat(environment.time);
+  drawCollectionEffects();
 }
 
 /**
@@ -1173,8 +1292,10 @@ function gameLoop(timestamp) {
   environment.lastTimestamp = timestamp;
 
   updateEnvironment(dt);
-  updateWasteItems(dt);
   updateSkimmerBoat(dt);
+  updateWasteItems(dt);
+  checkWasteCollections();
+  updateCollectionEffects(dt);
   renderEnvironment();
 
   environment.rafId = window.requestAnimationFrame(gameLoop);
@@ -1197,9 +1318,10 @@ function initCanvas() {
   canvas.width = GAME_WIDTH;
   canvas.height = GAME_HEIGHT;
 
-  if (scoreDisplay) {
-    scoreDisplay.textContent = '0';
-  }
+  gameState.score = 0;
+  gameState.collectionEffects = [];
+  updateScoreDisplay();
+
   if (timerDisplay) {
     timerDisplay.textContent = '00:00';
   }
