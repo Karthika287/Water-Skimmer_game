@@ -156,6 +156,14 @@ body {
   color: #ff6b6b;
 }
 
+.hud-value.is-low-time {
+  color: #ffbe3d;
+}
+
+.hud-value.is-ended {
+  color: #ff6b6b;
+}
+
 .game-area {
   display: flex;
   justify-content: center;

@@ -11,6 +11,7 @@ const GAME_WIDTH = 960;
 const GAME_HEIGHT = 540;
 const TOP_BANK_BASE = 54;
 const BOTTOM_BANK_BASE = GAME_HEIGHT - 54;
+const GAME_DURATION_SECONDS = 60;
 
 const skimmerBoat = {
   x: 220,
@@ -58,6 +59,9 @@ const gameState = {
   collectedCount: 0,
   hitCount: 0,
   elapsedTime: 0,
+  remainingTime: GAME_DURATION_SECONDS,
+  lastDisplayedTime: '',
+  isGameOver: false,
   wasteSpeedMultiplier: 1,
   obstacleSpeedMultiplier: 1,
   collectedByType: {
@@ -835,6 +839,56 @@ function setupObstacles() {
 
     obstacleState.items.push(candidate);
   }
+}
+
+/**
+ * Formats seconds into MM:SS display text.
+ */
+function formatTime(seconds) {
+  const wholeSeconds = Math.ceil(Math.max(0, seconds));
+  const mins = Math.floor(wholeSeconds / 60);
+  const secs = wholeSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+/**
+ * Updates the countdown timer display in the HUD when the visible second changes.
+ */
+function updateTimerDisplay() {
+  if (!timerDisplay) {
+    return;
+  }
+
+  const formatted = formatTime(gameState.remainingTime);
+  if (formatted !== gameState.lastDisplayedTime) {
+    gameState.lastDisplayedTime = formatted;
+    timerDisplay.textContent = formatted;
+  }
+
+  timerDisplay.classList.toggle(
+    'is-low-time',
+    !gameState.isGameOver && gameState.remainingTime > 0 && gameState.remainingTime <= 10
+  );
+  timerDisplay.classList.toggle('is-ended', gameState.isGameOver);
+}
+
+/**
+ * Advances the countdown timer and ends the game when time reaches zero.
+ */
+function updateTimer(dt) {
+  if (gameState.isGameOver) {
+    return;
+  }
+
+  gameState.remainingTime = Math.max(0, gameState.remainingTime - dt);
+  if (gameState.remainingTime === 0) {
+    gameState.isGameOver = true;
+    skimmerBoat.vx = 0;
+    skimmerBoat.vy = 0;
+    pressedKeys.clear();
+  }
+
+  updateTimerDisplay();
 }
 
 /**
@@ -1717,6 +1771,38 @@ function drawObstacles(time) {
 }
 
 /**
+ * Draws a subtle time-up status banner on the canvas when the countdown ends.
+ */
+function drawTimeUpBanner() {
+  if (!gameState.isGameOver) {
+    return;
+  }
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(4, 21, 36, 0.58)';
+  ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+  ctx.fillStyle = 'rgba(9, 39, 62, 0.92)';
+  ctx.strokeStyle = 'rgba(92, 225, 230, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(GAME_WIDTH / 2 - 170, GAME_HEIGHT / 2 - 58, 340, 116, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#c7f5ff';
+  ctx.font = '800 30px system-ui, -apple-system, sans-serif';
+  ctx.fillText("Time's Up!", GAME_WIDTH / 2, GAME_HEIGHT / 2 - 14);
+
+  ctx.fillStyle = '#ffe885';
+  ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+  ctx.fillText(`Final Score: ${gameState.score}`, GAME_WIDTH / 2, GAME_HEIGHT / 2 + 24);
+  ctx.restore();
+}
+
+/**
  * Draws all layers of the river environment in back-to-front order.
  */
 function renderEnvironment() {
@@ -1736,6 +1822,7 @@ function renderEnvironment() {
   drawWasteItems(environment.time);
   drawSkimmerBoat(environment.time);
   drawCollectionEffects();
+  drawTimeUpBanner();
   ctx.restore();
 }
 
@@ -1914,13 +2001,20 @@ function gameLoop(timestamp) {
   const dt = Math.min(Math.max((timestamp - environment.lastTimestamp) / 1000, 0), 0.05);
   environment.lastTimestamp = timestamp;
 
-  updateDifficulty(dt);
   updateEnvironment(dt);
-  updateSkimmerBoat(dt);
-  updateObstacles(dt);
-  updateWasteItems(dt);
-  checkWasteCollections();
-  checkObstacleCollisions();
+
+  if (!gameState.isGameOver) {
+    updateTimer(dt);
+    if (!gameState.isGameOver) {
+      updateDifficulty(dt);
+      updateSkimmerBoat(dt);
+      updateObstacles(dt);
+      updateWasteItems(dt);
+      checkWasteCollections();
+      checkObstacleCollisions();
+    }
+  }
+
   updateCollectionEffects(dt);
   renderEnvironment();
 
@@ -1948,6 +2042,9 @@ function initCanvas() {
   gameState.collectedCount = 0;
   gameState.hitCount = 0;
   gameState.elapsedTime = 0;
+  gameState.remainingTime = GAME_DURATION_SECONDS;
+  gameState.lastDisplayedTime = '';
+  gameState.isGameOver = false;
   gameState.wasteSpeedMultiplier = 1;
   gameState.obstacleSpeedMultiplier = 1;
   gameState.screenShake = 0;
@@ -1963,10 +2060,7 @@ function initCanvas() {
     gameState.scoreFlashTimerId = null;
   }
   updateScoreDisplay();
-
-  if (timerDisplay) {
-    timerDisplay.textContent = '00:00';
-  }
+  updateTimerDisplay();
 
   setupEnvironment();
   setupObstacles();
