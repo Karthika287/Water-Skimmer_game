@@ -3,6 +3,8 @@
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas ? canvas.getContext('2d') : null;
 const scoreDisplay = document.getElementById('scoreDisplay');
+const scoreDelta = document.getElementById('scoreDelta');
+const collectedDisplay = document.getElementById('collectedDisplay');
 const timerDisplay = document.getElementById('timerDisplay');
 
 const GAME_WIDTH = 960;
@@ -27,17 +29,28 @@ const skimmerBoat = {
   collectFlash: 0,
 };
 
-const gameState = {
-  score: 0,
-  collectionEffects: [],
+const WASTE_CATALOG = {
+  can: { label: 'Can', points: 10, radius: 15, color: '#ff858d' },
+  cup: { label: 'Cup', points: 15, radius: 15, color: '#f7c59f' },
+  bottle: { label: 'Bottle', points: 20, radius: 15, color: '#7fe3ff' },
+  carton: { label: 'Carton', points: 25, radius: 16, color: '#ffe07d' },
+  bag: { label: 'Bag', points: 30, radius: 18, color: '#b8f7c4' },
 };
 
-const WASTE_POINTS = {
-  bottle: 15,
-  bag: 20,
-  can: 10,
-  cup: 10,
-  carton: 15,
+const WASTE_TYPES = Object.keys(WASTE_CATALOG);
+
+const gameState = {
+  score: 0,
+  collectedCount: 0,
+  collectedByType: {
+    can: 0,
+    cup: 0,
+    bottle: 0,
+    carton: 0,
+    bag: 0,
+  },
+  scoreFlashTimerId: null,
+  collectionEffects: [],
 };
 
 const pressedKeys = new Set();
@@ -60,8 +73,6 @@ const wasteState = {
   items: [],
   initialCount: 15,
 };
-
-const WASTE_TYPES = ['bottle', 'bag', 'can', 'cup', 'carton'];
 
 const environment = {
   time: 0,
@@ -687,7 +698,8 @@ function getRandomRiverY(x, margin) {
  */
 function createWasteItem(xPosition) {
   const type = WASTE_TYPES[Math.floor(Math.random() * WASTE_TYPES.length)];
-  const radius = type === 'bag' ? 18 : 15;
+  const spec = WASTE_CATALOG[type];
+  const radius = spec.radius;
   const edgeMargin = radius + 12;
   const x = typeof xPosition === 'number'
     ? xPosition
@@ -1010,12 +1022,76 @@ function drawWasteItems(time) {
 }
 
 /**
- * Updates the score element in the HUD.
+ * Returns the catalog entry for a waste category.
  */
-function updateScoreDisplay() {
+function getWasteSpec(type) {
+  return WASTE_CATALOG[type] || WASTE_CATALOG.can;
+}
+
+/**
+ * Updates the score and collected-item HUD elements immediately.
+ */
+function updateScoreDisplay(lastDelta) {
   if (scoreDisplay) {
     scoreDisplay.textContent = String(gameState.score);
   }
+  if (collectedDisplay) {
+    collectedDisplay.textContent = String(gameState.collectedCount);
+  }
+
+  if (typeof lastDelta === 'number' && lastDelta > 0) {
+    if (scoreDelta) {
+      scoreDelta.textContent = `+${lastDelta}`;
+      scoreDelta.classList.add('is-visible');
+    }
+    if (scoreDisplay) {
+      scoreDisplay.classList.add('is-updated');
+    }
+
+    if (gameState.scoreFlashTimerId !== null) {
+      window.clearTimeout(gameState.scoreFlashTimerId);
+    }
+    gameState.scoreFlashTimerId = window.setTimeout(() => {
+      if (scoreDelta) {
+        scoreDelta.classList.remove('is-visible');
+      }
+      if (scoreDisplay) {
+        scoreDisplay.classList.remove('is-updated');
+      }
+      gameState.scoreFlashTimerId = null;
+    }, 550);
+  } else {
+    if (scoreDelta) {
+      scoreDelta.textContent = '';
+      scoreDelta.classList.remove('is-visible');
+    }
+    if (scoreDisplay) {
+      scoreDisplay.classList.remove('is-updated');
+    }
+  }
+}
+
+/**
+ * Awards points for a collected waste item and triggers UI/canvas feedback.
+ */
+function awardPointsForWaste(item) {
+  const spec = getWasteSpec(item.type);
+  gameState.score += spec.points;
+  gameState.collectedCount += 1;
+  gameState.collectedByType[item.type] = (gameState.collectedByType[item.type] || 0) + 1;
+
+  updateScoreDisplay(spec.points);
+
+  skimmerBoat.collectFlash = 1;
+  gameState.collectionEffects.push({
+    x: item.x,
+    y: item.y,
+    points: spec.points,
+    label: spec.label,
+    color: spec.color,
+    age: 0,
+    duration: 0.75,
+  });
 }
 
 /**
@@ -1042,7 +1118,7 @@ function isInCollectionArea(item) {
 }
 
 /**
- * Detects waste contacts with the skimmer scoop, removes collected items, and adds score.
+ * Detects waste contacts with the skimmer scoop, removes collected items, and awards points.
  */
 function checkWasteCollections() {
   for (let i = wasteState.items.length - 1; i >= 0; i -= 1) {
@@ -1051,19 +1127,7 @@ function checkWasteCollections() {
       continue;
     }
 
-    const points = WASTE_POINTS[item.type] || 10;
-    gameState.score += points;
-    updateScoreDisplay();
-
-    skimmerBoat.collectFlash = 1;
-    gameState.collectionEffects.push({
-      x: item.x,
-      y: item.y,
-      points,
-      age: 0,
-      duration: 0.65,
-    });
-
+    awardPointsForWaste(item);
     wasteState.items.splice(i, 1);
   }
 }
@@ -1092,7 +1156,7 @@ function drawCollectionEffects() {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 14px system-ui, -apple-system, sans-serif';
+  ctx.font = '700 13px system-ui, -apple-system, sans-serif';
 
   for (let i = 0; i < gameState.collectionEffects.length; i += 1) {
     const effect = gameState.collectionEffects[i];
@@ -1105,8 +1169,10 @@ function drawCollectionEffects() {
     ctx.arc(effect.x, effect.y, 10 + progress * 22, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = `rgba(255, 232, 133, ${alpha.toFixed(3)})`;
-    ctx.fillText(`+${effect.points}`, effect.x, effect.y - 10 - progress * 20);
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.fillStyle = effect.color || '#ffe885';
+    ctx.fillText(`+${effect.points} ${effect.label}`, effect.x, effect.y - 12 - progress * 22);
+    ctx.globalAlpha = 1;
   }
 
   ctx.restore();
@@ -1319,7 +1385,15 @@ function initCanvas() {
   canvas.height = GAME_HEIGHT;
 
   gameState.score = 0;
+  gameState.collectedCount = 0;
+  for (let i = 0; i < WASTE_TYPES.length; i += 1) {
+    gameState.collectedByType[WASTE_TYPES[i]] = 0;
+  }
   gameState.collectionEffects = [];
+  if (gameState.scoreFlashTimerId !== null) {
+    window.clearTimeout(gameState.scoreFlashTimerId);
+    gameState.scoreFlashTimerId = null;
+  }
   updateScoreDisplay();
 
   if (timerDisplay) {

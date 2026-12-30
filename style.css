@@ -100,6 +100,32 @@ body {
   border-radius: 10px;
 }
 
+.hud-score-card {
+  min-width: 136px;
+}
+
+.score-value-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+}
+
+.score-delta {
+  min-width: 28px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #ffe885;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.score-delta.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .hud-label {
   font-size: 0.72rem;
   font-weight: 700;
@@ -113,6 +139,12 @@ body {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.hud-value.is-updated {
+  transform: scale(1.12);
+  color: #ffe885;
 }
 
 .game-area {

@@ -15,9 +15,16 @@
       </div>
 
       <div class="hud" aria-label="Game status">
-        <div class="hud-card">
+        <div class="hud-card hud-score-card">
           <span class="hud-label">Score</span>
-          <span id="scoreDisplay" class="hud-value">0</span>
+          <div class="score-value-row">
+            <span id="scoreDisplay" class="hud-value">0</span>
+            <span id="scoreDelta" class="score-delta" aria-live="polite"></span>
+          </div>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">Collected</span>
+          <span id="collectedDisplay" class="hud-value">0</span>
         </div>
         <div class="hud-card">
           <span class="hud-label">Timer</span>
@@ -43,11 +50,11 @@
         </li>
         <li class="instruction-item">
           <span class="instruction-badge">Objective</span>
-          <p>Skim through calm currents, collect droplets, and avoid floating obstacles.</p>
+          <p>Guide the skimmer's front net into floating river waste to clear the waterway.</p>
         </li>
         <li class="instruction-item">
           <span class="instruction-badge">Scoring</span>
-          <p>Maintain momentum and stay afloat as long as possible to maximize your score.</p>
+          <p>Earn points for each item collected: Can +10, Cup +15, Bottle +20, Carton +25, Bag +30.</p>
         </li>
       </ul>
     </section>
