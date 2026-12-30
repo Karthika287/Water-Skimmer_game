@@ -15,11 +15,14 @@ const skimmerBoat = {
   y: GAME_HEIGHT / 2,
   vx: 0,
   vy: 0,
-  maxSpeed: 280,
-  accelRate: 12,
-  dragRate: 7,
+  maxSpeed: 300,
+  accelRate: 11,
+  dragRate: 6.5,
   length: 88,
   beam: 46,
+  marginLeft: 56,
+  marginRight: 68,
+  marginBank: 34,
   angle: 0,
 };
 
@@ -42,6 +45,7 @@ const ALL_CONTROL_KEYS = new Set([
 const environment = {
   time: 0,
   lastTimestamp: 0,
+  rafId: null,
   waterGradient: null,
   topGrassGradient: null,
   bottomGrassGradient: null,
@@ -394,7 +398,10 @@ function updateEnvironment(dt) {
  * Draws the subtle wake ripples and water shadow around the skimmer boat.
  */
 function drawBoatWake(time) {
-  const pulse = Math.sin(time * 4.5) * 2.5;
+  const speed = Math.hypot(skimmerBoat.vx, skimmerBoat.vy);
+  const speedRatio = Math.min(speed / skimmerBoat.maxSpeed, 1);
+  const pulse = Math.sin(time * (4.5 + speedRatio * 4)) * (2.2 + speedRatio * 1.5);
+  const wakeReach = speedRatio * 16;
 
   // Soft water shadow beneath the hull
   ctx.fillStyle = 'rgba(4, 22, 38, 0.36)';
@@ -403,24 +410,29 @@ function drawBoatWake(time) {
   ctx.fill();
 
   // Gentle V-shaped bow wake lines
-  ctx.strokeStyle = 'rgba(224, 251, 255, 0.42)';
+  ctx.strokeStyle = `rgba(224, 251, 255, ${(0.36 + speedRatio * 0.24).toFixed(2)})`;
   ctx.lineWidth = 2;
   ctx.lineCap = 'round';
 
   for (let side = -1; side <= 1; side += 2) {
     ctx.beginPath();
     ctx.moveTo(32, side * 12);
-    ctx.quadraticCurveTo(4, side * (25 + pulse * 0.4), -48 - pulse, side * (32 + pulse));
+    ctx.quadraticCurveTo(
+      4,
+      side * (25 + pulse * 0.4),
+      -48 - wakeReach - pulse,
+      side * (32 + speedRatio * 6 + pulse)
+    );
     ctx.stroke();
   }
 
   // Subtle stern foam trail behind the twin thrusters
-  ctx.strokeStyle = 'rgba(224, 251, 255, 0.3)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = `rgba(224, 251, 255, ${(0.25 + speedRatio * 0.35).toFixed(2)})`;
+  ctx.lineWidth = 2.5 + speedRatio * 0.8;
   for (let side = -1; side <= 1; side += 2) {
     ctx.beginPath();
     ctx.moveTo(-44, side * 10);
-    ctx.lineTo(-62 - pulse * 1.4, side * (11 + pulse * 0.2));
+    ctx.lineTo(-62 - wakeReach * 1.2 - pulse * 1.4, side * (11 + pulse * 0.2));
     ctx.stroke();
   }
 }
@@ -637,10 +649,16 @@ function isDirectionHeld(direction) {
   return false;
 }
 
+let controlsInitialized = false;
+
 /**
  * Registers keyboard listeners and clears held inputs on window blur.
  */
 function setupControls() {
+  if (controlsInitialized) {
+    return;
+  }
+  controlsInitialized = true;
   window.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) {
       return;
@@ -724,58 +742,74 @@ function updateSkimmerBoat(dt) {
   skimmerBoat.x += skimmerBoat.vx * dt;
   skimmerBoat.y += skimmerBoat.vy * dt;
 
-  // Keep the boat and front skimmer arms inside the playable river channel
-  const minX = 56;
-  const maxX = GAME_WIDTH - 68;
-  if (skimmerBoat.x < minX) {
+  // Keep the boat and front skimmer arms inside both the canvas and river channel
+  const minX = skimmerBoat.marginLeft;
+  const maxX = GAME_WIDTH - skimmerBoat.marginRight;
+  if (skimmerBoat.x <= minX) {
     skimmerBoat.x = minX;
-    skimmerBoat.vx = 0;
-  } else if (skimmerBoat.x > maxX) {
+    if (skimmerBoat.vx < 0) {
+      skimmerBoat.vx = 0;
+    }
+  } else if (skimmerBoat.x >= maxX) {
     skimmerBoat.x = maxX;
-    skimmerBoat.vx = 0;
+    if (skimmerBoat.vx > 0) {
+      skimmerBoat.vx = 0;
+    }
   }
 
-  const minY = getBankY(skimmerBoat.x, true) + 26;
-  const maxY = getBankY(skimmerBoat.x, false) - 26;
-  if (skimmerBoat.y < minY) {
+  const minY = Math.max(skimmerBoat.marginBank, getBankY(skimmerBoat.x, true) + skimmerBoat.marginBank);
+  const maxY = Math.min(
+    GAME_HEIGHT - skimmerBoat.marginBank,
+    getBankY(skimmerBoat.x, false) - skimmerBoat.marginBank
+  );
+  if (skimmerBoat.y <= minY) {
     skimmerBoat.y = minY;
-    skimmerBoat.vy = 0;
-  } else if (skimmerBoat.y > maxY) {
+    if (skimmerBoat.vy < 0) {
+      skimmerBoat.vy = 0;
+    }
+  } else if (skimmerBoat.y >= maxY) {
     skimmerBoat.y = maxY;
-    skimmerBoat.vy = 0;
+    if (skimmerBoat.vy > 0) {
+      skimmerBoat.vy = 0;
+    }
   }
 
   // Smoothly bank the bow angle toward vertical steering velocity
-  const targetAngle = (skimmerBoat.vy / skimmerBoat.maxSpeed) * 0.28;
+  const targetAngle = (skimmerBoat.vy / skimmerBoat.maxSpeed) * 0.26;
   const angleBlend = 1 - Math.exp(-10 * dt);
   skimmerBoat.angle += (targetAngle - skimmerBoat.angle) * angleBlend;
 }
 
 /**
- * Lightweight animation loop for the water environment.
+ * Main requestAnimationFrame loop driving consistent updates and rendering.
  */
-function animateEnvironment(timestamp) {
+function gameLoop(timestamp) {
   if (!environment.lastTimestamp) {
     environment.lastTimestamp = timestamp;
   }
 
-  const dt = Math.min((timestamp - environment.lastTimestamp) / 1000, 0.05);
+  const dt = Math.min(Math.max((timestamp - environment.lastTimestamp) / 1000, 0), 0.05);
   environment.lastTimestamp = timestamp;
 
   updateEnvironment(dt);
   updateSkimmerBoat(dt);
   renderEnvironment();
 
-  window.requestAnimationFrame(animateEnvironment);
+  environment.rafId = window.requestAnimationFrame(gameLoop);
 }
 
 /**
- * Configures the canvas, resets HUD text, and starts the river backdrop loop.
+ * Configures the canvas, resets HUD text, and starts the requestAnimationFrame loop.
  */
 function initCanvas() {
   if (!canvas || !ctx) {
     console.error('Failed to initialize 2D canvas context.');
     return;
+  }
+
+  if (environment.rafId !== null) {
+    window.cancelAnimationFrame(environment.rafId);
+    environment.rafId = null;
   }
 
   canvas.width = GAME_WIDTH;
@@ -791,7 +825,8 @@ function initCanvas() {
   setupEnvironment();
   setupControls();
   renderEnvironment();
-  window.requestAnimationFrame(animateEnvironment);
+  environment.lastTimestamp = 0;
+  environment.rafId = window.requestAnimationFrame(gameLoop);
 }
 
 initCanvas();
