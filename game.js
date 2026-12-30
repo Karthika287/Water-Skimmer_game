@@ -13,10 +13,31 @@ const BOTTOM_BANK_BASE = GAME_HEIGHT - 54;
 const skimmerBoat = {
   x: 220,
   y: GAME_HEIGHT / 2,
+  vx: 0,
+  vy: 0,
+  maxSpeed: 280,
+  accelRate: 12,
+  dragRate: 7,
   length: 88,
   beam: 46,
   angle: 0,
 };
+
+const pressedKeys = new Set();
+
+const DIRECTION_KEYS = {
+  up: ['ArrowUp', 'KeyW', 'w'],
+  down: ['ArrowDown', 'KeyS', 's'],
+  left: ['ArrowLeft', 'KeyA', 'a'],
+  right: ['ArrowRight', 'KeyD', 'd'],
+};
+
+const ALL_CONTROL_KEYS = new Set([
+  ...DIRECTION_KEYS.up,
+  ...DIRECTION_KEYS.down,
+  ...DIRECTION_KEYS.left,
+  ...DIRECTION_KEYS.right,
+]);
 
 const environment = {
   time: 0,
@@ -593,6 +614,144 @@ function renderEnvironment() {
 }
 
 /**
+ * Resolves a keyboard event into a tracked control token, if mapped.
+ */
+function getControlToken(event) {
+  if (ALL_CONTROL_KEYS.has(event.code)) {
+    return event.code;
+  }
+  const lowerKey = event.key ? event.key.toLowerCase() : '';
+  return ALL_CONTROL_KEYS.has(lowerKey) ? lowerKey : null;
+}
+
+/**
+ * Returns true when any key mapped to the given direction is currently held.
+ */
+function isDirectionHeld(direction) {
+  const keys = DIRECTION_KEYS[direction];
+  for (let i = 0; i < keys.length; i += 1) {
+    if (pressedKeys.has(keys[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Registers keyboard listeners and clears held inputs on window blur.
+ */
+function setupControls() {
+  window.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+
+    const token = getControlToken(event);
+    if (!token) {
+      return;
+    }
+
+    if (event.code.startsWith('Arrow')) {
+      event.preventDefault();
+    }
+
+    pressedKeys.add(token);
+  });
+
+  window.addEventListener('keyup', (event) => {
+    const token = getControlToken(event);
+    if (token) {
+      pressedKeys.delete(token);
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    pressedKeys.clear();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      pressedKeys.clear();
+    }
+  });
+}
+
+/**
+ * Updates skimmer boat velocity, position, tilt, and river boundary clamping.
+ */
+function updateSkimmerBoat(dt) {
+  let inputX = 0;
+  let inputY = 0;
+
+  if (isDirectionHeld('left')) {
+    inputX -= 1;
+  }
+  if (isDirectionHeld('right')) {
+    inputX += 1;
+  }
+  if (isDirectionHeld('up')) {
+    inputY -= 1;
+  }
+  if (isDirectionHeld('down')) {
+    inputY += 1;
+  }
+
+  // Normalize diagonal input so diagonal speed matches cardinal speed
+  if (inputX !== 0 && inputY !== 0) {
+    const invSqrt2 = Math.SQRT1_2;
+    inputX *= invSqrt2;
+    inputY *= invSqrt2;
+  }
+
+  const targetVx = inputX * skimmerBoat.maxSpeed;
+  const targetVy = inputY * skimmerBoat.maxSpeed;
+
+  const xRate = inputX !== 0 ? skimmerBoat.accelRate : skimmerBoat.dragRate;
+  const yRate = inputY !== 0 ? skimmerBoat.accelRate : skimmerBoat.dragRate;
+  const xBlend = 1 - Math.exp(-xRate * dt);
+  const yBlend = 1 - Math.exp(-yRate * dt);
+
+  skimmerBoat.vx += (targetVx - skimmerBoat.vx) * xBlend;
+  skimmerBoat.vy += (targetVy - skimmerBoat.vy) * yBlend;
+
+  if (Math.abs(skimmerBoat.vx) < 0.5 && inputX === 0) {
+    skimmerBoat.vx = 0;
+  }
+  if (Math.abs(skimmerBoat.vy) < 0.5 && inputY === 0) {
+    skimmerBoat.vy = 0;
+  }
+
+  skimmerBoat.x += skimmerBoat.vx * dt;
+  skimmerBoat.y += skimmerBoat.vy * dt;
+
+  // Keep the boat and front skimmer arms inside the playable river channel
+  const minX = 56;
+  const maxX = GAME_WIDTH - 68;
+  if (skimmerBoat.x < minX) {
+    skimmerBoat.x = minX;
+    skimmerBoat.vx = 0;
+  } else if (skimmerBoat.x > maxX) {
+    skimmerBoat.x = maxX;
+    skimmerBoat.vx = 0;
+  }
+
+  const minY = getBankY(skimmerBoat.x, true) + 26;
+  const maxY = getBankY(skimmerBoat.x, false) - 26;
+  if (skimmerBoat.y < minY) {
+    skimmerBoat.y = minY;
+    skimmerBoat.vy = 0;
+  } else if (skimmerBoat.y > maxY) {
+    skimmerBoat.y = maxY;
+    skimmerBoat.vy = 0;
+  }
+
+  // Smoothly bank the bow angle toward vertical steering velocity
+  const targetAngle = (skimmerBoat.vy / skimmerBoat.maxSpeed) * 0.28;
+  const angleBlend = 1 - Math.exp(-10 * dt);
+  skimmerBoat.angle += (targetAngle - skimmerBoat.angle) * angleBlend;
+}
+
+/**
  * Lightweight animation loop for the water environment.
  */
 function animateEnvironment(timestamp) {
@@ -604,6 +763,7 @@ function animateEnvironment(timestamp) {
   environment.lastTimestamp = timestamp;
 
   updateEnvironment(dt);
+  updateSkimmerBoat(dt);
   renderEnvironment();
 
   window.requestAnimationFrame(animateEnvironment);
@@ -629,6 +789,7 @@ function initCanvas() {
   }
 
   setupEnvironment();
+  setupControls();
   renderEnvironment();
   window.requestAnimationFrame(animateEnvironment);
 }
